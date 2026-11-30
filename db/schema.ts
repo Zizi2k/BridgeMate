@@ -121,3 +121,5 @@ export const workScheduleCapacityLock=mysqlTable('work_schedule_capacity_lock',{
 
 export const emailVerifications=mysqlTable('email_verifications',{email:varchar('email',{length:254}).primaryKey(),name:varchar('name',{length:80}).notNull(),password:varchar('password',{length:255}).notNull(),tokenHash:varchar('token_hash',{length:64}).notNull().unique(),expires:bigint('expires',{mode:'number'}).notNull(),sentAt:bigint('sent_at',{mode:'number'}).notNull(),windowStart:bigint('window_start',{mode:'number'}).notNull(),sends:int('sends').notNull().default(0)});
 export const emailVerificationLimits=mysqlTable('email_verification_limits',{id:varchar('id',{length:64}).primaryKey(),windowStart:bigint('window_start',{mode:'number'}).notNull(),requests:int('requests').notNull()});
+
+export const workScheduleClosures=mysqlTable('work_schedule_closures',{departmentId:id('department_id').notNull(),week:varchar('week',{length:10}).notNull(),closedBy:id('closed_by').notNull(),closedAt:iso('closed_at').notNull()},t=>[primaryKey({columns:[t.departmentId,t.week]})]);

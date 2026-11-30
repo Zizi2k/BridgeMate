@@ -44,3 +44,5 @@ test('schedule requests handle empty and HTML error responses without raw JSON e
  assert.deepEqual(await readScheduleResponse(Response.json({data:{saved:true}})),{data:{saved:true}});
  assert.deepEqual(await readScheduleResponse(Response.json({error:{code:'FORBIDDEN'}},{status:403})),{error:{code:'FORBIDDEN'}});
 });
+
+ test('closed schedules permit only admin changes, including managers own reservations',async()=>{const {canChangeSchedule,plannedShift}=await import('../lib/work-schedule.ts');assert.equal(canChangeSchedule(false,true,true),false);assert.equal(canChangeSchedule(false,false,true),false);assert.equal(canChangeSchedule(true,false,true),true);assert.equal(canChangeSchedule(false,true,false),true);assert.equal(canChangeSchedule(false,false,false),false);const shift={day:'2026-01-01',start:'08:00',end:'12:00',overnight:false,breakMinutes:0,note:''};assert.throws(()=>plannedShift(shift,new Date('2026-11-30')),/SCHEDULE_PAST/);assert.equal(plannedShift(shift,new Date('2026-11-30'),true).minutes,240)});
