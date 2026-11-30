@@ -1,0 +1,218 @@
+.trigger {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--bg);
+  color: var(--heading);
+  font: inherit;
+  text-align: left;
+  transition: border-color 150ms ease, box-shadow 150ms ease, background 150ms ease;
+}
+
+.trigger:hover,
+.trigger[data-popup-open] {
+  border-color: var(--primary);
+  background: var(--surface);
+}
+
+.trigger:focus-visible {
+  outline: 0.18rem solid color-mix(in srgb, var(--primary) 22%, transparent);
+  outline-offset: 0.12rem;
+}
+
+.triggerValue {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 0.76rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chevron {
+  width: 1rem;
+  height: 1rem;
+  flex: 0 0 auto;
+  color: var(--muted-foreground);
+  transition: transform 150ms ease;
+}
+
+.trigger[data-popup-open] .chevron {
+  transform: rotate(180deg);
+}
+
+.positioner {
+  z-index: 200;
+  width: var(--anchor-width);
+  max-width: calc(100vw - 2rem);
+}
+
+.popup {
+  display: grid;
+  max-height: min(18rem, var(--available-height));
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+  padding: 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 0.9rem 2.2rem rgb(0 0 0 / 20%);
+  transform-origin: var(--transform-origin);
+  transition: opacity 160ms ease-in-out, transform 160ms ease-in-out;
+}
+
+.popup[data-starting-style],
+.popup[data-ending-style] {
+  opacity: 0;
+  transform: translateY(-0.25rem) scale(0.985);
+}
+
+.searchBox {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.35rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+  color: var(--muted-foreground);
+}
+
+.searchBox > svg {
+  width: 1rem;
+  height: 1rem;
+  flex: 0 0 auto;
+}
+
+.searchInput {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.55rem;
+  padding: 0.45rem 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--heading);
+  font: inherit;
+  font-size: 0.74rem;
+  box-shadow: none;
+}
+
+.searchInput:focus {
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+}
+
+.searchInput::placeholder {
+  color: var(--muted-foreground);
+}
+
+.clear {
+  display: grid;
+  width: 1.5rem;
+  height: 1.5rem;
+  flex: 0 0 1.5rem;
+  place-items: center;
+  border-radius: 0.4rem;
+  color: var(--muted-foreground);
+}
+
+.clear:hover {
+  background: var(--soft);
+  color: var(--heading);
+}
+
+.list {
+  display: grid;
+  align-content: start;
+  gap: 0.15rem;
+  overflow-y: auto;
+  outline: 0;
+  scrollbar-color: var(--primary) transparent;
+  scrollbar-width: thin;
+}
+
+.option {
+  display: flex;
+  min-height: 2.65rem;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: 0.6rem;
+  color: var(--text);
+  font-size: 0.74rem;
+  cursor: pointer;
+}
+
+.option[data-highlighted] {
+  outline: 0;
+  background: color-mix(in srgb, var(--primary) 8%, var(--surface));
+}
+
+.option[data-selected] {
+  background: color-mix(in srgb, var(--primary) 10%, var(--surface));
+  color: var(--heading);
+}
+
+.checkbox {
+  display: grid;
+  width: 1.1rem;
+  height: 1.1rem;
+  flex: 0 0 1.1rem;
+  place-items: center;
+  border: 1px solid var(--input);
+  border-radius: 0.32rem;
+  background: var(--surface);
+  color: var(--primary-foreground);
+}
+
+.option[data-selected] .checkbox {
+  border-color: var(--primary);
+  background: var(--primary);
+}
+
+.checkbox svg {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
+.avatar {
+  width: 1.6rem;
+  height: 1.6rem;
+  flex: 0 0 1.6rem;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.optionLabel {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.empty {
+  margin: 0;
+  padding: 0.9rem;
+  color: var(--muted-foreground);
+  font-size: 0.72rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trigger,
+  .chevron,
+  .popup {
+    transition: none;
+  }
+}

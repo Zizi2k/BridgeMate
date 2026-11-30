@@ -30,6 +30,7 @@ import {aptisPhotoKey,aptisPhotoSlots} from '../../../lib/aptis-photos';
 import aptisVocabulary from '../../../lib/data/aptis-vocabulary.json';
 import {aptisExample,createAptisQuestions,publicAptisQuestions,readAptisDocx,type AptisChallenge,type Vocabulary} from '../../../lib/aptis';
 import {vietQrBanks} from '../../../lib/vietqr-banks';
+import {getVietQrBanks} from '../../../lib/vietqr-bank-directory';
 import {isModule,canAccessModule,restrictedModules,printDefaults,validatePrintTemplate,type Module} from '../../../lib/module-access';
 import {employeeCodePattern,normalizeEmployeeCode,payPeriodPattern,payrollData,summarizePayslip} from '../../../lib/payroll';
 import {accountRole} from "../../../lib/account-role";
@@ -51,6 +52,14 @@ export const dynamic='force-dynamic';
 export const runtime='nodejs';
 export const maxDuration=60;
 const uid=()=>crypto.randomUUID();const now=()=>new Date().toISOString();
+async function validatedAccountBank(input:any){
+ const bankBin=typeof input?.bankBin==='string'?input.bankBin.trim():'';
+ if(!bankBin)return accountBank(input);
+ try{return accountBank(input,await getVietQrBanks())}catch(error){
+  if(error instanceof Error&&error.message!=='BANK_DIRECTORY_UNAVAILABLE'&&error.message!=='BANK_DIRECTORY_INVALID')throw error;
+  return accountBank(input);
+ }
+}
 class ApiError extends Error{constructor(public code:string,public status=400){super(code)}}
 function check(v:any,code='VALIDATION',status=400):asserts v{if(!v)throw new ApiError(code,status)}
 function str(v:any,max=4000){check(typeof v==='string'&&v.trim().length>0&&v.length<=max);return v.trim()}
@@ -117,7 +126,7 @@ async function handle(req:Request){
    const u=await db.select().from(users).where(eq(users.email,email)).limit(1).then(rows=>rows[0]);
    if(path[1]==='register'){
     check(password.length>=8);check(!u,'EMAIL_EXISTS',409);const name=str(body.name,80);
-    let banking:ReturnType<typeof accountBank>;try{banking=accountBank(body)}catch{throw new ApiError('BANK_INVALID')}
+    let banking:ReturnType<typeof accountBank>;try{banking=await validatedAccountBank(body)}catch{throw new ApiError('BANK_INVALID')}
     const time=Date.now(),encoded=await hash(password);
     return db.transaction(async tx=>{
      const ip=req.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim()||req.headers.get('x-real-ip')||'unknown';
@@ -183,7 +192,7 @@ async function handle(req:Request){
   const id=path[1];check(!user.demo&&(ownerAdmin||id===user.id||departmentManager&&await managesEmployee(id)),'FORBIDDEN',403);
   if(method==='GET'){const banks=await bankInfo([id]);return ok(banks[id]||{bankBin:'',bankName:'',accountNumber:''})}
   check(method==='PATCH'&&canEditAccountBank(ownerAdmin,user.id,id),'FORBIDDEN',403);const [target]=await db.select({id:users.id}).from(users).where(eq(users.id,id));check(target,'NOT_FOUND',404);
-  let data:ReturnType<typeof accountBank>&{accountName:string};try{const parsed=accountBank(body);data={...parsed,accountName:parsed.accountName||''}}catch{throw new ApiError('BANK_INVALID')}
+  let data:ReturnType<typeof accountBank>&{accountName:string};try{const parsed=await validatedAccountBank(body);data={...parsed,accountName:parsed.accountName||''}}catch{throw new ApiError('BANK_INVALID')}
   await db.insert(accountBanks).values({userId:id,...data,updatedBy:user.id,updatedAt:now()}).onDuplicateKeyUpdate({set:{...data,updatedBy:user.id,updatedAt:now()}});return ok(data);
  }
  if(path[0]==='appearance'&&path.length===1){
@@ -430,7 +439,8 @@ async function handle(req:Request){
     db.select({departmentId:workSchedules.departmentId,day:workSchedules.day,registered:sql<number>`COUNT(DISTINCT ${workSchedules.userId})`}).from(workSchedules).where(and(eq(workSchedules.deleted,0),sql`${workSchedules.day} >= ${week}`,sql`${workSchedules.day} < ${addScheduleDays(week,7)}`,capacityScope)).groupBy(workSchedules.departmentId,workSchedules.day),
    ]);
    const closures=await db.select().from(workScheduleClosures).where(and(eq(workScheduleClosures.week,week),ownerAdmin?(requestedDepartment?eq(workScheduleClosures.departmentId,requestedDepartment):undefined):eq(workScheduleClosures.departmentId,capacityDepartmentId)));
-   return ok({closures,week,end:addScheduleDays(week,6),rows,employees:roster,capacityDepartmentId,registrationDepartmentId:currentDepartment?.departmentId||'',capacities:limits,capacityCounts:counts,canManageCapacity:ownerAdmin||departmentManager,viewerId:user.id,canViewDepartment:ownerAdmin||departmentManager,ownerAdmin,canRegister:!!assignment&&!!departmentContext?.active&&departmentContext.status==='approved'});
+   const registrationStatus=!currentDepartment?'no_department':currentDepartment.status!=='approved'?'pending':!departmentContext?.active?'inactive_department':!assignment?'employee_unassigned':'ready';
+   return ok({closures,week,end:addScheduleDays(week,6),rows,employees:roster,capacityDepartmentId,registrationDepartmentId:currentDepartment?.departmentId||'',registrationStatus,capacities:limits,capacityCounts:counts,canManageCapacity:ownerAdmin||departmentManager,viewerId:user.id,canViewDepartment:ownerAdmin||departmentManager,ownerAdmin,canRegister:!!assignment&&!!departmentContext?.active&&departmentContext.status==='approved'});
   }
   if(path[1]==='close'&&path.length===2&&method==='POST'){
    check(ownerAdmin||departmentManager,'FORBIDDEN',403);
@@ -439,6 +449,14 @@ async function handle(req:Request){
    const [department]=await db.select().from(departments).where(and(eq(departments.id,departmentId),eq(departments.active,1)));check(department,'DEPARTMENT_REQUIRED',403);
    await db.transaction(async tx=>{await tx.select().from(workScheduleCapacityLock).where(eq(workScheduleCapacityLock.id,1)).for('update');await tx.insert(workScheduleClosures).values({departmentId,week,closedBy:user.id,closedAt:now()}).onDuplicateKeyUpdate({set:{week}})});
    return ok({closed:true});
+  }
+  if(path[1]==='close'&&path.length===2&&method==='DELETE'){
+   check(ownerAdmin||departmentManager,'FORBIDDEN',403);
+   const departmentId=str(body.departmentId,36);check(ownerAdmin||departmentId===currentDepartment?.departmentId,'FORBIDDEN',403);
+   check(typeof body.week==='string','INVALID_WEEK');let week:string;try{week=scheduleWeek(body.week)}catch{throw new ApiError('INVALID_WEEK')}
+   const [department]=await db.select().from(departments).where(and(eq(departments.id,departmentId),eq(departments.active,1)));check(department,'DEPARTMENT_REQUIRED',403);
+   await db.transaction(async tx=>{await tx.select().from(workScheduleCapacityLock).where(eq(workScheduleCapacityLock.id,1)).for('update');await tx.delete(workScheduleClosures).where(and(eq(workScheduleClosures.departmentId,departmentId),eq(workScheduleClosures.week,week)))});
+   return ok({closed:false});
   }
   if(path[1]==='capacity'&&path.length===2&&method==='PATCH'){
    check(ownerAdmin||departmentManager,'FORBIDDEN',403);
@@ -751,16 +769,15 @@ async function handle(req:Request){
  if(path[0]==='my-payslips'&&path.length===1&&method==='POST'){
   await closeAttendanceMonths();
   check(!user.demo,'FORBIDDEN',403);
-  const employeeCode=normalizeEmployeeCode(typeof body.employeeCode==='string'?body.employeeCode:'');
   const period=typeof body.period==='string'?body.period:'';
-  check(employeeCodePattern.test(employeeCode)&&payPeriodPattern.test(period));
+  check(payPeriodPattern.test(period),'VALIDATION');
+  check(assignment&&employeeCodePattern.test(assignment.code),'EMPLOYEE_NOT_ASSIGNED',403);
   const rows=await db.select({id:payrollEntries.id,scopeId:payrollEntries.scopeId,data:payrollEntries.data})
    .from(payrollEntries).where(and(
     like(payrollEntries.scopeId,'team:%'),
     sql`BINARY JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.recipientId')) = ${user.id}`,
     sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.period')) <= ${period}`,
    ));
-  check(assignment?.code===employeeCode||rows.some(row=>(row.data as any).employeeCode===employeeCode),'EMPLOYEE_MISMATCH',403);
   const currentDept=await employeeDepartment(user.id)||'';
   const ownRows=rows.map(row=>({...row.data as Record<string,any>,id:row.id,departmentId:(row.data as any).departmentId||currentDept}));
   const payments=await db.select().from(salaryPayments).where(and(eq(salaryPayments.recipientId,user.id),sql`${salaryPayments.period} <= ${period}`));
@@ -840,6 +857,7 @@ async function handle(req:Request){
  }
  if(path[0]==='attendance'){
   check(!user.demo,'FORBIDDEN',403);
+  if(path[1]==='server-time'&&method==='GET')return ok({serverTime:now()});
   const period=url.searchParams.get('period')||localDay().slice(0,7);
   check(payPeriodPattern.test(period));
   if(method==='GET'&&!path[1]){
@@ -854,7 +872,7 @@ async function handle(req:Request){
     currentDepartment?db.select({name:departments.name}).from(departments).where(eq(departments.id,currentDepartment.departmentId)):Promise.resolve([]),
    ]);
    const pendingPhotos=rows.length?await db.select({entryId:attendancePhotos.entryId}).from(evidenceChangeRequests).innerJoin(attendancePhotos,eq(attendancePhotos.id,evidenceChangeRequests.photoId)).where(and(eq(evidenceChangeRequests.status,'pending'),gt(attendancePhotos.expiresAt,now()),inArray(attendancePhotos.entryId,rows.map(row=>row.id)))):[];
-   return ok({mailConfigured:ownerAdmin?attendanceMailConfigured():undefined,photoChangeEntryIds:[...new Set(pendingPhotos.map(row=>row.entryId))],rows:rows.filter(row=>row.day.startsWith(period)),employees,currentUserId:user.id,admin:ownerAdmin||departmentManager,ownerAdmin,departmentName:department[0]?.name||null,activeShift:rows.find(row=>row.userId===user.id&&!row.end)||null});
+   return ok({mailConfigured:ownerAdmin?attendanceMailConfigured():undefined,photoChangeEntryIds:[...new Set(pendingPhotos.map(row=>row.entryId))],rows:rows.filter(row=>row.day.startsWith(period)),employees,currentUserId:user.id,admin:ownerAdmin||departmentManager,ownerAdmin,departmentName:department[0]?.name||null,activeShift:rows.find(row=>row.userId===user.id&&row.day===localDay()&&!row.end)||null});
   }
   if(path[1]==='preview'||path[1]==='sync'){
    check(ownerAdmin||departmentManager,'FORBIDDEN',403);check(method==='POST');
@@ -891,14 +909,14 @@ async function handle(req:Request){
    const result=await db.transaction(async tx=>{
     await tx.select().from(employeeAssignments).where(eq(employeeAssignments.userId,user.id)).for('update');
     const rows=await tx.select().from(attendanceEntries).where(eq(attendanceEntries.userId,user.id)).for('update');
-    const opened=rows.find(row=>!row.end),time=now(),entryId=opened?.id||uid();
+    const day=localDay(),opened=rows.find(row=>!row.end&&row.day===day),time=now(),entryId=opened?.id||uid();
     const breakMinutes=body.breakMinutes??opened?.breakMinutes??0;
     check(Number.isInteger(breakMinutes)&&breakMinutes>=0&&breakMinutes<=1440,'INVALID_BREAK');
     const existingPhotos=opened?await tx.select({id:attendancePhotos.id}).from(attendancePhotos).where(and(eq(attendancePhotos.entryId,opened.id),gt(attendancePhotos.expiresAt,time))):[];check(existingPhotos.length<10,'PHOTO_LIMIT');
     if(body.action==='in'){
      check(!opened&&(type.kind==='other'||!regularAttendanceExists(rows,localDay())),'ALREADY_CLOCKED',409);
-     check(!overlapsAttendance(time,new Date(Date.parse(time)+1).toISOString(),rows),'ATTENDANCE_OVERLAP',409);
-     await tx.insert(attendanceEntries).values({id:entryId,userId:user.id,day:localDay(),regularDay:type.kind==='regular'?localDay():null,...type,start:time,breakMinutes,locations:{in:location},reason:workReason,updatedBy:user.id,updatedAt:time});
+     check(!overlapsAttendance(time,new Date(Date.parse(time)+1).toISOString(),rows.filter(row=>row.end!==null||row.day===day)),'ATTENDANCE_OVERLAP',409);
+     await tx.insert(attendanceEntries).values({id:entryId,userId:user.id,day,regularDay:type.kind==='regular'?day:null,...type,start:time,breakMinutes,locations:{in:location},reason:workReason,updatedBy:user.id,updatedAt:time});
     }else{
      check(opened,'NO_OPEN_SHIFT',409);check(opened.kind===type.kind,'ACTIVE_SHIFT_KIND',409);check(!overlapsAttendance(opened.start,time,rows.filter(row=>row.id!==opened.id)),'ATTENDANCE_OVERLAP',409);try{shiftMinutes(opened.start,time)}catch{throw new ApiError('INVALID_SHIFT')}
      check(breakMinutes<=shiftMinutes(opened.start,time),'INVALID_BREAK');

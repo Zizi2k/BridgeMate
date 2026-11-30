@@ -1,16 +1,14 @@
 'use client';
-import {useEffect,useId,useState} from 'react';
-import {vietQrBanks} from '../lib/vietqr-banks';
+import {useEffect,useState} from 'react';
 import {payrollQr} from '../lib/payroll-qr';
 import {actionFetch} from '../lib/action-feedback';
 import styles from './account-bank.module.css';
 import type {AccountBank} from '../lib/account-bank';
+import {BankCombobox} from './ui/bank-combobox';
 export function BankFields({initial}:{initial?:AccountBank}){
- const listId=useId(),[query,setQuery]=useState(initial?.bankName||'');
- const fold=(text:string)=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').toLowerCase().trim();
- const bank=vietQrBanks.find(item=>item.transferSupported&&[item.name,item.fullName,item.code,item.bin].some(name=>fold(name)===fold(query)));
+ const [bankBin,setBankBin]=useState(initial?.bankBin||'');
  return <div className={styles.fields}>
- <label className={styles.bankField}>Tên ngân hàng<input type="text" list={listId} value={query} autoComplete="off" placeholder="Nhập tên ngân hàng, ví dụ: ACB, Vietcombank…" maxLength={160} onChange={e=>{const value=e.target.value;setQuery(value);const matched=vietQrBanks.some(item=>item.transferSupported&&[item.name,item.fullName,item.code,item.bin].some(name=>fold(name)===fold(value)));e.target.setCustomValidity(!value.trim()||matched?'':'Chọn ngân hàng phù hợp trong danh sách gợi ý để tạo đúng mã QR.')}}/><datalist id={listId}>{vietQrBanks.filter(item=>item.transferSupported).map(item=><option key={item.bin} value={item.name}>{item.fullName} · {item.code} · {item.bin}</option>)}</datalist><input type="hidden" name="bankBin" value={bank?.bin||''}/><small>Gõ tên, mã ngân hàng hoặc BIN để tìm nhanh.</small></label>
+ <div className={styles.bankField}><BankCombobox value={bankBin} onChange={bank=>setBankBin(bank?.bin||'')}/></div>
  <label>Số tài khoản<input name="accountNumber" defaultValue={initial?.accountNumber||''} inputMode="numeric" pattern="[0-9]{4,19}" maxLength={19} placeholder="Nhập số tài khoản" autoComplete="off"/></label>
  <label>Tên chủ tài khoản<input name="accountName" defaultValue={initial?.accountName||''} maxLength={100} placeholder="Nhập họ tên chủ tài khoản" autoComplete="off"/><small>Tối đa 100 ký tự.</small></label>
  </div>;

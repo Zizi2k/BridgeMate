@@ -1,0 +1,75 @@
+.page {
+  position: relative;
+  display: grid;
+  min-height: 100svh;
+  place-items: center;
+  overflow: hidden;
+  padding: 2rem 1.25rem;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.glow {
+  position: absolute;
+  top: -18rem;
+  left: 50%;
+  width: 42rem;
+  height: 42rem;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--primary) 14%, transparent), transparent 68%);
+  pointer-events: none;
+}
+
+.shell { position: relative; width: min(100%, 35rem); }
+.brand { display: flex; align-items: center; gap: .65rem; margin: 0 0 1.35rem .25rem; color: var(--heading); font-size: 1.05rem; font-weight: 700; }
+.brandMark { display: grid; width: 2.3rem; height: 2.3rem; place-items: center; overflow: hidden; border: 1px solid var(--border); border-radius: .75rem; background: var(--surface); }
+.brandMark img { width: 100%; height: 100%; object-fit: cover; }
+.brand small { margin-left: auto; color: var(--muted); font-size: .62rem; font-weight: 600; letter-spacing: .12em; }
+
+.card { padding: clamp(1.4rem, 4vw, 2.35rem); border: 1px solid var(--border); border-radius: 1.35rem; background: var(--surface); box-shadow: 0 1.5rem 4rem rgb(0 0 0 / 12%); }
+.icon { display: grid; width: 3rem; height: 3rem; place-items: center; margin-bottom: 1.15rem; border: 1px solid color-mix(in srgb, var(--primary) 24%, var(--border)); border-radius: 1rem; background: var(--soft); color: var(--primary); font-size: 1.35rem; }
+.eyebrow { margin: 0 0 .4rem; color: var(--primary); font-size: .64rem; font-weight: 700; letter-spacing: .13em; }
+.card h1 { margin: 0; color: var(--heading); font-size: clamp(1.65rem, 4vw, 2rem); font-weight: 650; letter-spacing: -.04em; line-height: 1.2; }
+.description { max-width: 31rem; margin: .7rem 0 1.65rem; color: var(--muted); font-size: .88rem; line-height: 1.7; }
+
+.form { display: grid; gap: .6rem; }
+.form > label { color: var(--heading); font-size: .78rem; font-weight: 650; }
+.select { min-height: 3.1rem; border-color: var(--border); background: var(--bg); color: var(--heading); }
+.options { min-width: var(--anchor-width); }
+.status { display: flex; align-items: center; gap: .55rem; color: var(--muted); font-size: .75rem; }
+.spinner,.spinnerLight { display: inline-block; width: .9rem; height: .9rem; flex: 0 0 .9rem; border: 2px solid color-mix(in srgb, var(--primary) 30%, transparent); border-top-color: var(--primary); border-radius: 50%; animation: spin .7s linear infinite; }
+.spinnerLight { border-color: rgb(255 255 255 / 45%); border-top-color: white; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.empty,.error { display: flex; align-items: flex-start; gap: .65rem; padding: .85rem .9rem; border: 1px solid var(--border); border-radius: .75rem; font-size: .77rem; line-height: 1.5; }
+.empty { background: var(--soft); color: var(--text); }
+.empty > svg,.error > svg { flex: 0 0 1rem; margin-top: .1rem; color: var(--primary); }
+.empty > div { display: grid; gap: .15rem; }
+.empty strong { color: var(--heading); font-weight: 650; }
+.empty span { color: var(--muted); }
+.error { align-items: center; border-color: color-mix(in srgb, var(--destructive) 35%, var(--border)); background: color-mix(in srgb, var(--destructive) 7%, var(--surface)); color: var(--destructive); }
+.error > svg { color: currentColor; }
+.error > span { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.error button { flex: 0 0 auto; color: currentColor; font-size: .75rem; font-weight: 700; }
+.error button:hover { text-decoration: underline; }
+
+.permission { display: flex; align-items: flex-start; gap: .6rem; margin-top: .3rem; padding: .8rem .85rem; border: 1px solid var(--border); border-radius: .75rem; background: color-mix(in srgb, var(--soft) 52%, var(--surface)); color: var(--muted); font-size: .72rem; line-height: 1.55; }
+.permission > svg { flex: 0 0 1rem; margin-top: .1rem; color: var(--primary); }
+.actions { display: flex; gap: .65rem; margin-top: .65rem; }
+.actions > button:first-child { flex: 1; }
+.actions > button { min-height: 2.9rem; }
+.footer { margin: 1.1rem .25rem 0; color: var(--muted); text-align: center; font-size: .68rem; }
+
+@media (max-width: 36rem) {
+  .page { align-items: center; padding: 1.15rem .85rem; }
+  .brand { margin-bottom: .9rem; }
+  .card { padding: 1.25rem 1.05rem; border-radius: 1rem; }
+  .description { margin: .6rem 0 1.2rem; font-size: .82rem; }
+  .actions { flex-direction: column; }
+  .actions > button { width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner,.spinnerLight { animation-duration: 2s; }
+}

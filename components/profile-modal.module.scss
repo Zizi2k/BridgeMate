@@ -1,0 +1,399 @@
+.modal.modal {
+  width: min(64rem, calc(100vw - 2rem));
+  max-width: 64rem;
+  max-height: min(90dvh, 58rem);
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-color: var(--border);
+  border-radius: 1.25rem;
+}
+
+.modal > :global(.close) {
+  position: absolute;
+  z-index: 5;
+  top: 1rem;
+  right: 1rem;
+  width: 2.5rem;
+  height: 2.5rem;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--heading);
+  box-shadow: 0 0.25rem 1rem #0002;
+}
+
+.modal > :global(.profile-panel) {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.panel.editing {
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.panel.editing::-webkit-scrollbar {
+  display: none;
+}
+
+.tabBar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  gap: 0.45rem;
+  padding: 0 2.5rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.tab,
+.tabActive {
+  position: relative;
+  display: inline-flex;
+  min-height: 3.25rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  padding: 0.65rem 1rem;
+  border-radius: 0.7rem 0.7rem 0 0;
+  color: var(--muted-foreground);
+  font-size: 0.82rem;
+  font-weight: 550;
+  white-space: nowrap;
+  transition: color 160ms ease, background-color 160ms ease;
+}
+
+.tab:hover,
+.tabActive {
+  background: color-mix(in srgb, var(--primary) 10%, var(--surface));
+  color: var(--primary);
+}
+
+.tabActive::after {
+  position: absolute;
+  right: 0.75rem;
+  bottom: -1px;
+  left: 0.75rem;
+  height: 0.15rem;
+  border-radius: 999px 999px 0 0;
+  background: var(--primary);
+  content: '';
+}
+
+.tab svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.tabContent {
+  margin: 1.5rem 2.5rem 2rem !important;
+  padding: 1.5rem !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 1rem !important;
+  background: color-mix(in srgb, var(--surface) 88%, var(--bg)) !important;
+}
+
+.sectionHeading {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.85rem;
+  margin-bottom: 1.25rem;
+}
+
+.sectionHeading > svg {
+  width: 2.5rem;
+  height: 2.5rem;
+  flex: 0 0 auto;
+  padding: 0.6rem;
+  border: 1px solid color-mix(in srgb, var(--primary) 24%, var(--border));
+  border-radius: 0.8rem;
+  background: color-mix(in srgb, var(--primary) 12%, var(--surface));
+  color: var(--primary);
+}
+
+.sectionHeading h2 {
+  margin: 0;
+  color: var(--heading);
+  font-size: 1.1rem;
+}
+
+.sectionHeading p {
+  margin-top: 0.25rem;
+  color: var(--muted-foreground);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.tabContent :global(.review-card) {
+  margin: 1rem 0 0;
+  padding: 1rem 0 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+}
+
+.modal :global(.profile-cover) {
+  min-height: 9rem;
+  padding: 2.25rem 2.5rem 4.25rem;
+  background:
+    radial-gradient(ellipse at 88% 0%, color-mix(in srgb, var(--primary) 16%, transparent), transparent 44%),
+    linear-gradient(125deg, color-mix(in srgb, var(--primary) 19%, var(--surface)), var(--surface) 78%);
+}
+
+.modal :global(.profile-cover .eyebrow) {
+  color: var(--primary);
+  font-size: 0.68rem;
+  letter-spacing: 0.12em;
+}
+
+.modal :global(.profile-cover-art) {
+  color: color-mix(in srgb, var(--primary) 35%, var(--surface));
+  right: 4rem;
+  top: 1.65rem;
+  font-size: 4.5rem;
+}
+
+.modal :global(.profile-heading) {
+  align-items: flex-end;
+  gap: 1.15rem;
+  margin: -3.15rem 2.5rem 1.75rem;
+}
+
+.modal :global(.profile-heading > div:last-child) {
+  padding: 0 0 0.35rem;
+}
+
+.modal :global(.profile-heading .eyebrow) {
+  color: var(--muted-foreground);
+}
+
+.modal :global(.profile-heading h2) {
+  margin: 0.3rem 0 0;
+  font-size: clamp(1.45rem, 2.4vw, 2rem);
+  letter-spacing: -0.04em;
+}
+
+.modal :global(.profile-portrait) {
+  width: 6.5rem;
+  height: 6.5rem;
+  border: 0.25rem solid var(--surface);
+  border-radius: 1.5rem;
+  background: var(--soft);
+  color: var(--primary);
+  box-shadow: 0 0.5rem 1.5rem #0002;
+}
+
+.modal :global(.profile-details),
+.modal :global(.profile-form) {
+  padding: 0 2.5rem 1.5rem;
+}
+
+.modal :global(.profile-details) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  column-gap: 2rem;
+  row-gap: 0.45rem;
+}
+
+.modal :global(.profile-details > .muted) {
+  display: block;
+  grid-column: 1 / -1;
+  margin-top: 0.75rem;
+  padding: 0.7rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.9rem;
+  background: color-mix(in srgb, var(--surface) 80%, var(--bg));
+}
+
+.modal :global(.profile-details section) {
+  min-width: 0;
+  margin: 0.35rem 0;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.9rem;
+  background: color-mix(in srgb, var(--surface) 86%, var(--bg));
+}
+
+.modal :global(.profile-details h3),
+.modal :global(.profile-social-editor h3) {
+  margin-bottom: 0.7rem;
+  color: var(--heading);
+}
+
+.modal :global(.profile-bio),
+.modal :global(.profile-details .muted) {
+  color: var(--text);
+}
+
+.modal :global(.profile-slogan) {
+  border: 1px solid var(--border);
+  background: var(--soft);
+  color: var(--heading);
+}
+
+.modal :global(.profile-interests > span),
+.modal :global(.profile-social-links a) {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.modal :global(.profile-interests > span) {
+  background: var(--soft);
+}
+
+.modal :global(.profile-footer) {
+  grid-column: 1 / -1;
+  margin-top: 0.5rem;
+  padding-top: 0.8rem;
+  border-color: var(--border);
+}
+
+.modal :global(.profile-slogan) {
+  grid-column: 1 / -1;
+  padding: 0.8rem 1rem;
+}
+
+.modal :global(.profile-slogan p) {
+  font-size: 1rem;
+}
+
+.modal :global(.profile-details h3) {
+  margin-bottom: 0.45rem;
+  color: var(--primary);
+}
+
+.modal :global(.profile-details section > p),
+.modal :global(.profile-details section .profile-interests),
+.modal :global(.profile-details section .profile-social-links) {
+  min-height: 2rem;
+}
+
+.modal :global(.profile-panel > .review-card) {
+  margin: 0 2.5rem 1rem;
+  padding: 1.35rem;
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--surface) 85%, var(--bg));
+}
+
+.modal :global(.profile-success),
+.modal :global(.profile-panel > .error) {
+  margin-right: 2.5rem;
+  margin-left: 2.5rem;
+}
+
+@media (max-width: 40rem) {
+  .modal.modal {
+    width: calc(100vw - 1rem);
+    max-height: 94dvh;
+    border-radius: 1rem;
+  }
+
+  .modal :global(.profile-cover) {
+    min-height: 7.5rem;
+    padding: 1.5rem 1.25rem 3.75rem;
+  }
+
+  .tabBar {
+    gap: 0.2rem;
+    padding: 0 0.6rem;
+  }
+
+  .tab,
+  .tabActive {
+    min-height: 3rem;
+    flex: 1;
+    gap: 0.35rem;
+    padding: 0.55rem 0.35rem;
+    font-size: 0.72rem;
+  }
+
+  .tabContent {
+    margin: 1rem 1rem 1.25rem !important;
+    padding: 1rem !important;
+  }
+
+  .modal :global(.profile-heading) {
+    margin: -2.7rem 1.25rem 1.35rem;
+    gap: 0.85rem;
+  }
+
+  .modal :global(.profile-portrait) {
+    width: 5.5rem;
+    height: 5.5rem;
+    border-radius: 1.2rem;
+  }
+
+  .modal :global(.profile-details),
+  .modal :global(.profile-form) {
+    padding-right: 1.25rem;
+    padding-left: 1.25rem;
+  }
+
+  .modal :global(.profile-details) {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0.25rem;
+  }
+
+  .modal :global(.profile-details > .muted),
+  .modal :global(.profile-slogan),
+  .modal :global(.profile-footer) {
+    grid-column: 1;
+  }
+
+  .modal :global(.profile-panel > .review-card) {
+    margin-right: 1.25rem;
+    margin-left: 1.25rem;
+  }
+
+  .modal :global(.profile-success),
+  .modal :global(.profile-panel > .error) {
+    margin-right: 1.25rem;
+    margin-left: 1.25rem;
+  }
+}
+
+@media (max-height: 48rem) {
+  .modal.modal {
+    max-height: 96dvh;
+  }
+
+  .modal :global(.profile-cover) {
+    min-height: 6.25rem;
+    padding-top: 1.4rem;
+    padding-bottom: 3.6rem;
+  }
+
+  .modal :global(.profile-heading) {
+    margin-bottom: 1rem;
+  }
+
+  .tab,
+  .tabActive {
+    min-height: 2.8rem;
+  }
+
+  .modal :global(.profile-details section) {
+    margin: 0.2rem 0;
+    padding: 0.8rem 0.9rem;
+  }
+
+  .modal :global(.profile-details),
+  .modal :global(.profile-form) {
+    padding-bottom: 1rem;
+  }
+}

@@ -1,0 +1,110 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55em;
+  border: 0.0625rem solid transparent;
+  border-radius: 0.75rem;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease,
+    box-shadow 160ms ease, transform 160ms ease;
+
+  &:hover:not(:disabled) {
+    transform: translateY(-0.0625rem);
+  }
+
+  &:active:not(:disabled) {
+    transform: translateY(0.0625rem);
+  }
+
+  &:focus-visible {
+    outline: 0.1875rem solid color-mix(in srgb, var(--accent) 46%, transparent);
+    outline-offset: 0.125rem;
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.58;
+  }
+}
+
+.primary {
+  color: var(--primary-foreground);
+  background: var(--primary);
+  box-shadow: 0 0.25rem 0.8rem color-mix(in srgb, var(--primary) 18%, transparent);
+
+  &:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--primary) 88%, var(--heading));
+    color: var(--primary-foreground);
+  }
+}
+
+.secondary {
+  color: var(--secondary-foreground);
+  background: var(--secondary);
+
+  &:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--secondary) 82%, var(--primary));
+  }
+}
+
+.outline {
+  color: var(--foreground);
+  background: var(--surface);
+  border-color: var(--border);
+
+  &:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--primary) 48%, var(--border));
+    background: color-mix(in srgb, var(--primary) 12%, var(--surface));
+    color: var(--heading);
+  }
+}
+
+.ghost {
+  color: var(--foreground);
+  background: transparent;
+
+  &:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--primary) 10%, var(--surface));
+    color: var(--heading);
+  }
+}
+
+.danger {
+  color: var(--destructive-foreground);
+  background: var(--destructive);
+}
+
+.small {
+  min-height: 2.25rem;
+  padding: 0.45rem 0.8rem;
+  font-size: 0.875rem;
+}
+
+.medium {
+  min-height: 2.75rem;
+  padding: 0.65rem 1rem;
+  font-size: 0.9375rem;
+}
+
+.large {
+  min-height: 3rem;
+  padding: 0.8rem 1.1rem;
+  font-size: 0.9375rem;
+}
+
+.icon {
+  width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button {
+    transition: none;
+  }
+}

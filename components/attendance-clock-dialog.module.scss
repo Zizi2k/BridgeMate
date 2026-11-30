@@ -1,0 +1,23 @@
+.form { display: grid; gap: 1rem; }
+.intro { display: flex; align-items: center; gap: .8rem; padding: .9rem 1rem; border: 1px solid color-mix(in srgb, var(--primary) 26%, var(--border)); border-radius: .85rem; background: color-mix(in srgb, var(--primary) 8%, var(--surface)); }
+.introIcon { display: grid; flex: 0 0 2.7rem; width: 2.7rem; height: 2.7rem; place-items: center; border-radius: .75rem; background: color-mix(in srgb, var(--primary) 16%, var(--surface)); color: var(--primary); font-size: 1.2rem; }
+.intro strong { color: var(--heading); font-size: .88rem; }
+.intro p { margin: .2rem 0 0; color: var(--muted); font-size: .77rem; }
+.field { display: grid; min-width: 0; gap: .4rem; color: var(--heading); font-size: .78rem; font-weight: 650; }
+.field > input { min-height: 2.75rem; }
+.field textarea { min-height: 5.5rem; resize: vertical; padding: .75rem .8rem; border: 1px solid var(--border); border-radius: .7rem; background: var(--surface); color: var(--text); font: inherit; font-weight: 450; }
+.field textarea:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.field textarea::placeholder { color: var(--muted); }
+.otherFields { display: grid; grid-template-columns: 1fr 1.3fr; gap: .8rem; }
+.grid { display: grid; grid-template-columns: 1.15fr .85fr; align-items: end; gap: .8rem; }
+.note { margin: -.4rem 0 0; color: var(--muted); font-size: .75rem; line-height: 1.5; }
+.upload { padding: .9rem 1rem; border: 1px solid var(--border); border-radius: .85rem; background: color-mix(in srgb, var(--surface) 80%, var(--soft)); }
+.upload > div > strong { color: var(--heading); font-size: .8rem; }
+.footer { display: flex; justify-content: flex-end; gap: .6rem; padding-top: .2rem; }
+.feedback { margin: 0; color: var(--danger, #b74747); font-size: .8rem; }
+
+@media (max-width: 600px) {
+  .otherFields, .grid { grid-template-columns: 1fr; }
+  .footer { display: grid; grid-template-columns: 1fr 1fr; }
+  .footer button { min-width: 0; padding-inline: .5rem; font-size: .8rem; }
+}

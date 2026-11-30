@@ -1,0 +1,98 @@
+:root {
+  color-scheme: light;
+  --bg: #f7f9f6;
+  --surface: #ffffff;
+  --primary: #365c49;
+  --primary-foreground: #ffffff;
+  --accent: #729782;
+  --heading: #203e35;
+  --text: #526159;
+  --foreground: #203e35;
+  --muted: #7b8780;
+  --muted-foreground: #718078;
+  --border: #e3e9e2;
+  --input: #d8e1d8;
+  --soft: color-mix(in srgb, var(--primary) 10%, var(--surface));
+  --background: #f7f9f6;
+  --card: #ffffff;
+  --card-foreground: #203e35;
+  --popover: #ffffff;
+  --popover-foreground: #203e35;
+  --secondary: var(--soft);
+  --secondary-foreground: #365c49;
+  --destructive: #a73f35;
+  --destructive-foreground: #ffffff;
+  --ring: #729782;
+  --font-sans: var(--font);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #181818;
+  --surface: #222322;
+  --primary: #91b79b;
+  --primary-foreground: #17231b;
+  --accent: #a7c7ae;
+  --heading: #f1f3f1;
+  --text: #dedfdd;
+  --foreground: #f1f3f1;
+  --muted: #a4aaa5;
+  --muted-foreground: #b5bbb6;
+  --border: #3b3e3b;
+  --input: #464a46;
+  --soft: color-mix(in srgb, var(--primary) 15%, var(--surface));
+  --background: #181818;
+  --card: #222322;
+  --card-foreground: #f1f3f1;
+  --popover: #272927;
+  --popover-foreground: #f1f3f1;
+  --secondary: var(--soft);
+  --secondary-foreground: #d5e6d8;
+  --destructive: #ad5147;
+  --destructive-foreground: #ffffff;
+  --ring: #91b79b;
+}
+
+/* Keep the dark workspace chrome neutral, regardless of the selected accent palette. */
+:root[data-theme='dark'] .sidebar,
+:root[data-theme='dark'] .topbar {
+  background: var(--bg);
+}
+
+:root[data-theme='dark'] .nav-item.active {
+  background: #2a2a2a;
+  color: var(--primary);
+}
+
+:root[data-theme='dark'] .nav-item:hover {
+  background: #242424;
+}
+
+:root[data-theme='dark'] .team-selector,
+:root[data-theme='dark'] .team-icon {
+  background: var(--surface);
+}
+
+* {
+  scrollbar-color: var(--muted) var(--bg);
+  scrollbar-width: thin;
+}
+
+*::-webkit-scrollbar {
+  width: 0.7rem;
+  height: 0.7rem;
+}
+
+*::-webkit-scrollbar-track {
+  background: var(--bg);
+}
+
+*::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--muted) 72%, transparent);
+  border: 0.1875rem solid var(--bg);
+  border-radius: 999rem;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
+}
