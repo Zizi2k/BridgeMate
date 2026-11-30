@@ -1,4 +1,4 @@
-import {accountBank} from '../../../lib/account-bank';
+import {accountBank,canEditAccountBank} from '../../../lib/account-bank';
 import {bulkSalaryInput} from '../../../lib/bulk-salary';
 import {paymentReceipts,paymentReceiptXlsx,paymentReceiptPdf} from '../../../lib/payment-receipt';
 import {payrollBranding} from '../../../lib/payroll-branding';
@@ -178,12 +178,12 @@ async function handle(req:Request){
  async function managesEmployee(id:string){return canManageDepartment(ownerAdmin,departmentManager,departmentContext,await employeeDepartment(id))}
  async function departmentEmployeeIds(){if(!departmentManager)return [];return (await db.select({userId:accountDepartments.userId}).from(accountDepartments).where(and(eq(accountDepartments.departmentId,currentDepartment.departmentId),eq(accountDepartments.status,'approved')))).map(row=>row.userId)}
 
- async function bankInfo(ids:string[]){return ids.length?Object.fromEntries((await db.select().from(accountBanks).where(inArray(accountBanks.userId,[...new Set(ids)]))).map(row=>[row.userId,{bankBin:row.bankBin,bankName:row.bankName,accountNumber:row.accountNumber}])):{}}
+ async function bankInfo(ids:string[]){return ids.length?Object.fromEntries((await db.select().from(accountBanks).where(inArray(accountBanks.userId,[...new Set(ids)]))).map(row=>[row.userId,{bankBin:row.bankBin,bankName:row.bankName,accountNumber:row.accountNumber,accountName:row.accountName}])):{}}
  if(path[0]==='account-bank'&&path.length===2){
   const id=path[1];check(!user.demo&&(ownerAdmin||id===user.id||departmentManager&&await managesEmployee(id)),'FORBIDDEN',403);
   if(method==='GET'){const banks=await bankInfo([id]);return ok(banks[id]||{bankBin:'',bankName:'',accountNumber:''})}
-  check(method==='PATCH'&&ownerAdmin,'FORBIDDEN',403);const [target]=await db.select({id:users.id}).from(users).where(eq(users.id,id));check(target,'NOT_FOUND',404);
-  let data:ReturnType<typeof accountBank>;try{data=accountBank(body)}catch{throw new ApiError('BANK_INVALID')}
+  check(method==='PATCH'&&canEditAccountBank(ownerAdmin,user.id,id),'FORBIDDEN',403);const [target]=await db.select({id:users.id}).from(users).where(eq(users.id,id));check(target,'NOT_FOUND',404);
+  let data:ReturnType<typeof accountBank>&{accountName:string};try{const parsed=accountBank(body);data={...parsed,accountName:parsed.accountName||''}}catch{throw new ApiError('BANK_INVALID')}
   await db.insert(accountBanks).values({userId:id,...data,updatedBy:user.id,updatedAt:now()}).onDuplicateKeyUpdate({set:{...data,updatedBy:user.id,updatedAt:now()}});return ok(data);
  }
  if(path[0]==='appearance'&&path.length===1){

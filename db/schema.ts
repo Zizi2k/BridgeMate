@@ -124,4 +124,4 @@ export const emailVerificationLimits=mysqlTable('email_verification_limits',{id:
 
 export const workScheduleClosures=mysqlTable('work_schedule_closures',{departmentId:id('department_id').notNull(),week:varchar('week',{length:10}).notNull(),closedBy:id('closed_by').notNull(),closedAt:iso('closed_at').notNull()},t=>[primaryKey({columns:[t.departmentId,t.week]})]);
 
-export const accountBanks=mysqlTable('account_banks',{userId:id('user_id').primaryKey().references(()=>users.id),bankBin:varchar('bank_bin',{length:6}).notNull(),bankName:varchar('bank_name',{length:120}).notNull(),accountNumber:varchar('account_number',{length:19}).notNull(),updatedBy:id('updated_by').notNull(),updatedAt:iso('updated_at').notNull()});
+export const accountBanks=mysqlTable('account_banks',{userId:id('user_id').primaryKey().references(()=>users.id),bankBin:varchar('bank_bin',{length:6}).notNull(),bankName:varchar('bank_name',{length:120}).notNull(),accountNumber:varchar('account_number',{length:19}).notNull(),accountName:varchar('account_name',{length:120}).notNull().default(''),updatedBy:id('updated_by').notNull(),updatedAt:iso('updated_at').notNull()});

@@ -1,4 +1,5 @@
 'use client';
+import AccountBankPanel from './account-bank';
 import ChangePassword from './change-password';
 import {actionFetch} from '../lib/action-feedback';
 
@@ -63,6 +64,7 @@ export default function ProfilePanel({userId,viewerId,lang,onSaved,allowPassword
    <section><h3>{t('Connect with me','Kết nối với tôi')}</h3><div className="profile-social-links">{shown.socials.length?shown.socials.map((s,i)=><a key={i} href={s.url} target="_blank" rel="noopener noreferrer"><span>{s.platform}</span><ExternalLink size={15}/></a>):<p className="muted">{t('No social links added yet.','Chưa thêm mạng xã hội.')}</p>}</div></section>
    <div className="profile-footer"><small className="muted">{t('Visible to teammates','Hiển thị với thành viên cùng nhóm')}{shown.updatedAt?' · '+new Date(shown.updatedAt).toLocaleDateString(lang==='vi'?'vi-VN':'en-GB'):''}</small>{own&&<button className="btn primary" onClick={()=>{setEditing(true);setSaved(false);setError('');}}><Camera size={16}/>{t('Edit profile','Chỉnh sửa hồ sơ')}</button>}</div>
   </div>}
+  {own&&<section className="review-card"><h2>Thông tin ngân hàng của tôi</h2><AccountBankPanel userId={userId} editable/></section>}
   {own&&allowPasswordChange&&<ChangePassword lang={lang}/>}
  </div>;
 }

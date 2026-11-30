@@ -1,0 +1,1 @@
+ALTER TABLE account_banks ADD COLUMN account_name VARCHAR(120) NOT NULL DEFAULT '';
