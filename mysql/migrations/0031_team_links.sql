@@ -1,0 +1,1 @@
+CREATE TABLE team_links (id VARCHAR(36) NOT NULL PRIMARY KEY,team_id VARCHAR(36) NOT NULL,title VARCHAR(120) NOT NULL,url VARCHAR(2048) NOT NULL,created_by VARCHAR(36) NOT NULL,created_at VARCHAR(32) NOT NULL,updated_at VARCHAR(32) NOT NULL,INDEX team_links_team(team_id),FOREIGN KEY (team_id) REFERENCES teams(id));
