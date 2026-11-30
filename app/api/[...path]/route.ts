@@ -7,7 +7,7 @@ import {scheduleWeek,addScheduleDays,plannedShift,scheduleOverlaps,scheduleCapac
 import {clockLocation,clockPhoto} from '../../../lib/clock-proof';
 import {readAttendanceXlsx,previewAttendanceImport,IMPORT_MAX_BYTES} from '../../../lib/attendance-import';
 import {buildAttendanceReport} from '../../../lib/attendance-report';
-import {attendanceReportXlsx,attendanceReportPdf} from '../../../lib/attendance-report-export';
+import {attendanceReportXlsx,attendanceReportPdf,attendanceReportBundle} from '../../../lib/attendance-report-export';
 import {dailyWork,replacementFits} from '../../../lib/daily-work';
 import {shouldQueueRecovery,validReplacementPassword} from '../../../lib/password-recovery-policy';
 import {canAssignManagedTask} from '../../../lib/managed-teams';
@@ -769,7 +769,8 @@ async function handle(req:Request){
   const people=await db.select({id:employeeAssignments.userId,code:employeeAssignments.code,name:employeeAssignments.name,departmentId:accountDepartments.departmentId,departmentName:departments.name}).from(employeeAssignments).innerJoin(users,eq(users.id,employeeAssignments.userId)).leftJoin(accountDepartments,eq(accountDepartments.userId,employeeAssignments.userId)).leftJoin(departments,eq(departments.id,accountDepartments.departmentId)).where(and(eq(users.demo,0),allowed?inArray(employeeAssignments.userId,allowed.length?allowed:['']):undefined,departmentId?eq(accountDepartments.departmentId,departmentId):undefined));
   const options=people.map(person=>({...person,departmentId:person.departmentId||'',departmentName:person.departmentName||'Chưa phân phòng ban'})).sort((a,b)=>a.name.localeCompare(b.name,'vi'));
   const employeeId=url.searchParams.get('employeeId')||'';check(!employeeId||options.some(person=>person.id===employeeId),'FORBIDDEN',403);
-  const selected=options.filter(person=>!employeeId||person.id===employeeId),ids=selected.map(person=>person.id);
+  const employeeIds=[...new Set(url.searchParams.getAll('employeeIds'))];check(employeeIds.length<=500&&employeeIds.every(id=>options.some(person=>person.id===id)),'FORBIDDEN',403);
+  const selected=options.filter(person=>(!employeeId||person.id===employeeId)&&(!employeeIds.length||employeeIds.includes(person.id))),ids=selected.map(person=>person.id);
   const monthStart=new Date(period+'-01T00:00:00+07:00').toISOString();
   const entries=ids.length?await db.select().from(attendanceEntries).where(and(inArray(attendanceEntries.userId,ids),sql`(${attendanceEntries.day} LIKE ${period+'-%'} OR (${attendanceEntries.start} < ${monthStart} AND ${attendanceEntries.end} > ${monthStart}))`)):[];
   const relevant=entries.filter(entry=>entry.day.startsWith(period)||entry.end&&Date.parse(entry.start)<Date.parse(period+'-01T00:00:00+07:00')&&Date.parse(entry.end)>Date.parse(period+'-01T00:00:00+07:00'));
@@ -778,7 +779,13 @@ async function handle(req:Request){
   const jobs=ids.length?await db.select().from(payrollEntries).where(and(eq(payrollEntries.scopeId,'team:daily-work'),sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.period')) = ${period}`,inArray(sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.recipientId'))`,ids),ownerAdmin?undefined:sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.departmentId')) = ${currentDepartment.departmentId}`)):[];
   const report=buildAttendanceReport(period,selected,relevant,audits,jobs.map(row=>row.data));
   const format=url.searchParams.get('format');
-  if(format){check(format==='xlsx'||format==='pdf');const [template]=await db.select().from(printSettings).where(eq(printSettings.id,'payroll'));const company=(template?.data as any)?.company||'BridgeMate';const bytes=format==='xlsx'?await attendanceReportXlsx(report,company):await attendanceReportPdf(report,company);return new Response(Buffer.from(bytes),{headers:{'Content-Type':format==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'application/pdf','Content-Disposition':`attachment; filename="Bang_cham_cong_${period}${employeeId?'_ca_nhan':'_tap_the'}.${format}"`,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})}
+  if(format){
+   check(format==='xlsx'||format==='pdf');check(report.people.length>0,'NO_ATTENDANCE',409);
+   const bundle=url.searchParams.get('bundle')==='1';check(!bundle||employeeIds.length>0,'VALIDATION');
+   const [template]=await db.select().from(printSettings).where(eq(printSettings.id,'payroll'));const company=(template?.data as any)?.company||'BridgeMate';
+   const bytes=bundle?await attendanceReportBundle(report,format,company):format==='xlsx'?await attendanceReportXlsx(report,company):await attendanceReportPdf(report,company);
+   return new Response(Buffer.from(bytes),{headers:{'Content-Type':bundle?'application/zip':format==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'application/pdf','Content-Disposition':`attachment; filename="Bang_cham_cong_${period}${bundle?'_da_chon':employeeId?'_ca_nhan':'_tap_the'}.${bundle?'zip':format}"`,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
+  }
   return ok({...report,employees:options});
  }
  if(path[0]==='attendance-notifications'){

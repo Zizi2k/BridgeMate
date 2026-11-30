@@ -17,7 +17,7 @@ export function buildAttendanceReport(period:string,people:ReportPerson[],entrie
    const dailyJobs=jobs.filter(job=>job.recipientId===person.id&&job.workDate===day);
    const jobNotes=dailyJobs.flatMap(job=>(job.workDetails||[]).map((item:any)=>`${item.title} · ${item.kind==='replace'?'Đổi đơn giá trong ca':'Công ngoài ca'} · ${item.basis==='hour'?item.minutes/60+' giờ × ':''}${Number(item.rate).toLocaleString('vi-VN')} đ. Ghi chú: ${item.note}`)).join('\n');
    const weekday=['CN','T2','T3','T4','T5','T6','T7'][new Date(day+'T00:00:00Z').getUTCDay()];
-   if(!matched.length){days.push({day,weekday,start:'',end:'',breakMinutes:0,minutes:0,status:day>today?'Chưa đến ngày':'Chưa có chấm công',notes:jobNotes});continue}
+   if(!matched.length)continue;
    for(const [entryIndex,entry] of matched.entries()){
     const history=audits.filter(audit=>audit.entryId===entry.id).flatMap(audit=>{
      const data=audit.data||{};const reason=data.after?.reason||data.after?.payNote||data.reason||(data.action==='attendance-supplement'?data.reason:'');
@@ -34,5 +34,5 @@ export function buildAttendanceReport(period:string,people:ReportPerson[],entrie
    }
   }
   return {person,days,minutes:days.reduce((sum,day)=>sum+day.minutes,0),completed:new Set(days.filter(day=>day.status==='Đủ giờ vào/ra').map(day=>day.day)).size,open:days.filter(day=>day.status==='Chưa chấm ra').length};
- })};
+ }).filter(item=>item.days.length>0)};
 }

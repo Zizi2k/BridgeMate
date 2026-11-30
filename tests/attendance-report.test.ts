@@ -1,18 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildAttendanceReport} from '../lib/attendance-report.ts';
-import {attendanceReportXlsx,attendanceReportPdf} from '../lib/attendance-report-export.ts';
+import {attendanceReportXlsx,attendanceReportPdf,attendanceReportBundle} from '../lib/attendance-report-export.ts';
 import JSZip from 'jszip';
 import {PDFDocument} from 'pdf-lib';
 const person={id:'a',code:'NV01',name:'Nhân viên A',departmentId:'d',departmentName:'Kỹ thuật'};
 const shift={id:'s',userId:'a',day:'2026-11-20',start:'2026-11-20T01:00:00Z',end:'2026-11-20T10:00:00Z',breakMinutes:60,reason:'Bổ sung quên chấm công',supplemented:1};
-test('includes every calendar day, distinguishes empty/future and counts net hours only',()=>{
+test('includes only attendance dates and counts net hours only',()=>{
  const result=buildAttendanceReport('2026-11',[person],[shift],[],[],'2026-11-25').people[0];
- assert.equal(result.days.length,30);assert.equal(result.minutes,480);assert.equal(result.completed,1);assert.equal(result.days[19].weekday,'T6');assert.match(result.days[19].start,/20\/11\/2026/);assert.equal(result.days[19].breakMinutes,60);assert.equal(result.days[0].status,'Chưa có chấm công');assert.equal(result.days[29].status,'Chưa đến ngày');
+ assert.equal(result.days.length,1);assert.equal(result.minutes,480);assert.equal(result.completed,1);assert.equal(result.days[0].weekday,'T6');assert.match(result.days[0].start,/20\/11\/2026/);assert.equal(result.days[0].breakMinutes,60);
 });
 test('leap-year calendar and invalid months are handled',()=>{
- assert.equal(buildAttendanceReport('2024-02',[person],[]).people[0].days.length,29);
- assert.equal(buildAttendanceReport('2025-02',[person],[]).people[0].days.length,28);
+ assert.equal(buildAttendanceReport('2024-02',[person],[]).people.length,0);
+ assert.equal(buildAttendanceReport('2025-02',[person],[]).people.length,0);
  assert.throws(()=>buildAttendanceReport('2026-13',[person],[]));
 });
 test('open shifts are marked without paying unfinished hours',()=>{
@@ -24,11 +24,25 @@ test('overnight shifts crossing payroll months count only each month share',()=>
 });
 test('report keeps audit reasons, supplemental flag and specific work notes scoped to employee',()=>{
  const report=buildAttendanceReport('2026-11',[person],[shift,{...shift,id:'other',userId:'other'}],[{entryId:'s',data:{after:{reason:'Sửa giờ về đúng lịch'}} ,createdAt:'2026-11-21T01:00:00Z',actorName:'Quản lý'}],[{recipientId:'a',workDate:shift.day,workDetails:[{title:'Lắp đặt',kind:'extra',basis:'hour',minutes:120,rate:50000,note:'Công trình A'}]},{recipientId:'other',workDate:shift.day,workDetails:[{title:'PRIVATE'}]}]);
- const notes=report.people[0].days[19].notes;assert.match(notes,/Chấm công bổ sung/);assert.match(notes,/Sửa giờ về đúng lịch/);assert.match(notes,/Công trình A/);assert.doesNotMatch(notes,/PRIVATE/);assert.equal(report.people[0].minutes,480);
+ const notes=report.people[0].days[0].notes;assert.match(notes,/Chấm công bổ sung/);assert.match(notes,/Sửa giờ về đúng lịch/);assert.match(notes,/Công trình A/);assert.doesNotMatch(notes,/PRIVATE/);assert.equal(report.people[0].minutes,480);
 });
 test('XLSX has summary and staff sheets with repeat headers, literal text and full notes; PDF paginates long notes',async()=>{
  const report=buildAttendanceReport('2026-11',[person],[{...shift,reason:'=SUM(A1) '+('Ghi chú dài đầy đủ. '.repeat(160))}]);
  const zip=await JSZip.loadAsync(await attendanceReportXlsx(report));const workbook=await zip.file('xl/workbook.xml')!.async('string');assert.match(workbook,/Tong_hop_cham_cong/);assert.match(workbook,/NV_001/);assert.match(workbook,/localSheetId="1"/);
  const sheet=await zip.file('xl/worksheets/sheet2.xml')!.async('string');assert.ok(sheet.includes('Ghi chú dài đầy đủ'));assert.ok(sheet.includes('=SUM(A1)'));assert.doesNotMatch(sheet,/<f>/);assert.match(sheet,/ySplit="5"/);
  const pdf=await PDFDocument.load(await attendanceReportPdf(report));assert.ok(pdf.getPageCount()>=2);
+});
+
+test('people with no monthly attendance and job-only empty dates are omitted',()=>{
+ const absent={...person,id:'absent',name:'Không chấm công'};
+ const report=buildAttendanceReport('2026-11',[person,absent],[shift],[ ],[{recipientId:'a',workDate:'2026-11-21',workDetails:[]}]);
+ assert.deepEqual(report.people.map(item=>item.person.id),['a']);assert.deepEqual(report.people[0].days.map(day=>day.day),['2026-11-20']);
+});
+test('bulk XLSX and PDF archives contain a separate report per selected employee',async()=>{
+ const other={...person,id:'b',code:'NV02',name:'Nhân viên B'};
+ const report=buildAttendanceReport('2026-11',[person,other,{...person,id:'empty'}],[shift,{...shift,id:'b',userId:'b',end:null}]);
+ for(const format of ['xlsx','pdf'] as const){
+  const zip=await JSZip.loadAsync(await attendanceReportBundle(report,format));const names=Object.keys(zip.files);assert.equal(names.length,2);assert.ok(names.every(name=>name.endsWith('.'+format)));assert.ok(names.some(name=>name.includes('NV01')));assert.ok(names.some(name=>name.includes('NV02')));
+  for(const name of names){const bytes=await zip.file(name)!.async('uint8array');if(format==='pdf')assert.equal((await PDFDocument.load(bytes)).getPageCount(),1);else{const book=await JSZip.loadAsync(bytes);const sheet=await book.file('xl/worksheets/sheet2.xml')!.async('string');assert.doesNotMatch(sheet,/Chưa có chấm công|Chưa đến ngày/);assert.ok(sheet.includes(name.includes('NV01')?'Nhân viên A':'Nhân viên B'));assert.ok(!sheet.includes(name.includes('NV01')?'Nhân viên B':'Nhân viên A'))}}
+ }
 });

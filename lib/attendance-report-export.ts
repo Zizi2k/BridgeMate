@@ -1,3 +1,4 @@
+import JSZip from 'jszip';
 import {PDFDocument,rgb,type PDFFont,type PDFPage} from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import {readFile} from 'node:fs/promises';
@@ -55,4 +56,14 @@ export async function attendanceReportPdf(report:AttendanceReport,company='Bridg
  for(const item of report.people)table(`${item.person.code} · ${item.person.name} · ${item.person.departmentName}`,[54,28,84,84,50,54,90,341],['Ngày','Thứ','Giờ vào','Giờ ra','Nghỉ trưa phút/ca','Giờ thực làm','Trạng thái','Lý do / lịch sử / ghi chú công việc'],item.days.map(day=>[date(day.day),day.weekday,day.start.startsWith(date(day.day)+' ')?day.start.slice(11):day.start,day.end.startsWith(date(day.day)+' ')?day.end.slice(11):day.end,String(day.breakMinutes),duration(day.minutes),day.status,day.notes]),`Tổng: ${duration(item.minutes)} giờ · ${item.completed} ngày đủ vào/ra · ${item.open} ca chưa ra`);
  if(!doc.getPageCount()){page=doc.addPage();line('Không có nhân viên phù hợp.',40,780,12)}
  const pages=doc.getPages();pages.forEach((p,i)=>p.drawText(`BridgeMate · Trang ${i+1}/${pages.length} · Chưa có chấm công không đồng nghĩa nghỉ không phép`,{x:28,y:20,font,size:8,color:ink}));doc.setTitle('Bảng chấm công '+report.period);return doc.save();
+}
+
+export async function attendanceReportBundle(report:AttendanceReport,format:'xlsx'|'pdf',company='BridgeMate'){
+ const zip=new JSZip();
+ for(const [index,item] of report.people.entries()){
+  const individual={...report,people:[item]};
+  const safe=(item.person.code+'_'+item.person.name).normalize('NFC').replace(/[^\p{L}\p{N}_-]/gu,'_').slice(0,100);
+  zip.file(`${String(index+1).padStart(3,'0')}_${safe}_${report.period}.${format}`,format==='xlsx'?await attendanceReportXlsx(individual,company):await attendanceReportPdf(individual,company));
+ }
+ return zip.generateAsync({type:'uint8array',compression:'DEFLATE'});
 }

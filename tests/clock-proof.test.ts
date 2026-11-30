@@ -30,6 +30,6 @@ test('browser requests a fresh high-accuracy position and explains denied access
 test('authorized report includes both recorded clock locations without requiring them on old or manual shifts',()=>{
  const person={id:'a',code:'NV01',name:'Nhân viên',departmentId:'d',departmentName:'Kỹ thuật'};
  const shift={id:'s',userId:'a',day:'2026-11-24',start:'2026-11-24T01:00:00Z',end:'2026-11-24T10:00:00Z',breakMinutes:60,locations:{in:point,out:{...point,latitude:10.96}}};
- const result=buildAttendanceReport('2026-11',[person],[shift]);assert.match(result.people[0].days[23].notes,/Vị trí vào: 10.957000/);assert.match(result.people[0].days[23].notes,/Vị trí ra: 10.960000/);
+ const result=buildAttendanceReport('2026-11',[person],[shift]);assert.match(result.people[0].days.find(day=>day.day==='2026-11-24')!.notes,/Vị trí vào: 10.957000/);assert.match(result.people[0].days.find(day=>day.day==='2026-11-24')!.notes,/Vị trí ra: 10.960000/);
  const old=buildAttendanceReport('2026-11',[person],[{...shift,locations:null}]);assert.equal(old.people[0].minutes,480);
 });
