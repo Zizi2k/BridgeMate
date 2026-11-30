@@ -24,6 +24,6 @@ test('bank editing allows account owners and admin but never another ordinary or
  assert.equal(canEditAccountBank(false,'employee','employee'),true);assert.equal(canEditAccountBank(false,'manager','employee'),false);assert.equal(canEditAccountBank(false,'other','employee'),false);assert.equal(canEditAccountBank(true,'admin','employee'),true);
 });
 test('bank owner name accepts existing blank records and validates new names',()=>{
- const base={bankBin:'970416',accountNumber:'0012345678'};assert.equal(accountBank({...base,accountName:'  NGUYỄN VĂN A  '}).accountName,'NGUYỄN VĂN A');assert.equal(accountBank(base).accountName,undefined);
- for(const name of ['A'.repeat(121),'A\nB',{},123])assert.throws(()=>accountBank({...base,accountName:name}));assert.throws(()=>accountBank({accountName:'A'}));
+ const base={bankBin:'970416',accountNumber:'0012345678'};assert.equal(accountBank({...base,accountName:'A'.repeat(100)}).accountName?.length,100);assert.equal(accountBank({...base,accountName:'  NGUYỄN VĂN A  '}).accountName,'NGUYỄN VĂN A');assert.equal(accountBank(base).accountName,undefined);
+ for(const name of ['A'.repeat(101),'A\nB',{},123])assert.throws(()=>accountBank({...base,accountName:name}));assert.throws(()=>accountBank({accountName:'A'}));
 });
