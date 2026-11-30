@@ -584,6 +584,29 @@ async function handle(req:Request){
  }
  if(path[0]==='salary-payments'){
   check(ownerAdmin||departmentManager,'FORBIDDEN',403);
+  if(method==='PATCH'&&path.length===3&&path[2]==='advance'){
+   check(ownerAdmin&&!user.demo,'FORBIDDEN',403);
+   const batchId=path[1],amount=body.amount,expectedAmount=body.expectedAmount,reason=str(body.reason,1000);
+   check(/^[0-9a-f-]{36}$/i.test(batchId)&&Number.isSafeInteger(amount)&&amount>0&&amount<=1e12&&Number.isSafeInteger(expectedAmount));
+   const [original]=await db.select({recipientId:salaryPayments.recipientId}).from(salaryPayments)
+    .where(eq(salaryPayments.batchId,batchId)).limit(1);
+   check(original,'NOT_FOUND',404);
+   await db.transaction(async tx=>{
+    await tx.select().from(salaryPaymentBatches).where(eq(salaryPaymentBatches.id,batchId)).for('update');
+    await tx.select().from(employeeAssignments).where(eq(employeeAssignments.userId,original.recipientId)).for('update');
+    const entries=await tx.select().from(salaryPayments).where(eq(salaryPayments.batchId,batchId)).for('update');
+    check(entries.length,'NOT_FOUND',404);
+    const [entry]=entries;
+    check(entries.length===1&&entry.kind==='advance'&&!entry.voided,'ADVANCE_NOT_EDITABLE',409);
+    check(entry.amount===expectedAmount,'ADVANCE_CHANGED',409);
+    if(amount===entry.amount)return;
+    const metadata=entry.metadata as {corrections?:unknown[]};
+    const correction={from:entry.amount,to:amount,reason,actorId:user.id,at:now()};
+    await tx.update(salaryPayments).set({amount,metadata:{...metadata,corrections:[...(metadata?.corrections||[]),correction]}})
+     .where(eq(salaryPayments.id,entry.id));
+   });
+   return ok({amount});
+  }
   let recipientId=method==='GET'?url.searchParams.get('employeeId'):body.recipientId;
   let requestedDepartment=method==='GET'?url.searchParams.get('departmentId'):body.departmentId;
   let batchRows:any[]=[];
