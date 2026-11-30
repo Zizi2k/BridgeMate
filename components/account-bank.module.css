@@ -1,0 +1,16 @@
+.panel{min-width:0;width:100%}
+.summary{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
+.info{display:grid;gap:8px;min-width:0;overflow-wrap:anywhere;line-height:1.5}
+.info>button{justify-self:start;margin-top:4px}
+.qr{flex-shrink:0;border-radius:10px;background:#fff;padding:4px;box-sizing:content-box}
+.form{margin-top:20px;padding-top:20px;border-top:1px solid var(--border)}
+.fieldset{border:0;margin:0;padding:0;min-width:0}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 20px;width:100%;min-width:0}
+.fields label{display:flex;flex-direction:column;align-items:stretch;gap:8px;min-width:0;margin:0;font-weight:500;line-height:1.5}
+.fields .bankField{grid-column:1/-1}
+.fields input:not([type=hidden]){display:block;width:100%;min-width:0;height:46px;margin:0;padding:10px 12px;box-sizing:border-box;font:inherit;border-radius:10px;border:1px solid var(--border);background:var(--input-bg,var(--surface));color:var(--heading)}
+.fields input:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.fields small{display:block;font-size:.78rem;font-weight:400;line-height:1.5;color:var(--muted);margin:0}
+.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:22px}
+.actions>button{min-height:44px;min-width:130px}
+@media(max-width:640px){.fields{grid-template-columns:1fr;gap:16px}.summary{gap:16px}.actions>button{flex:1}.form{margin-top:16px;padding-top:16px}}
