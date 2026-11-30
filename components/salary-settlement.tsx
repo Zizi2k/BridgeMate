@@ -42,7 +42,7 @@ export default function SalarySettlement({row,onClose,onSaved,canEditAdvance}:{c
     setAdvanceEdit({batchId:record.batchId,previous:record.amount,value:String(record.amount),reason:''});
    }}>Sửa tiền đã ứng</button>
   )}
-  {advanceEdit?.batchId===record.batchId&&(
+  {advanceEdit && advanceEdit.batchId===record.batchId&&(
    <form onSubmit={saveAdvance} className="salary-settlement-fields">
     <label>Số tiền ứng đúng (đ) <input type="number" required min={1} max={1e12} step={1}
      value={advanceEdit.value} onChange={e=>setAdvanceEdit({...advanceEdit,value:e.target.value})}/></label>
