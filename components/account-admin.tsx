@@ -1,4 +1,5 @@
 'use client';
+import AccountBankPanel from './account-bank';
 import {actionFetch} from '../lib/action-feedback';
 import {PasswordRecoveryAdmin} from './password-recovery';
 
@@ -100,6 +101,7 @@ export default function AccountAdmin({lang,ownerAdmin=false}:{lang:string;ownerA
     <h3>{account.name}</h3><p style={{overflowWrap:'anywhere'}}>{account.email}</p>
     <p>{account.accountRole==='admin'?t('Administrator','Quản trị viên'):account.accountRole==='manager'?t('Manager','Người quản lý'):t('Member','Thành viên')} · {account.suspended?t('Suspended','Đã khóa'):t('Active','Đang hoạt động')}</p>
     {ownerAdmin&&account.accountRole!=='admin'&&<AdminSection title={t('Employee & department','Thông tin nhân viên / phòng ban')+(account.departmentStatus==='pending'?t(' · Pending',' · Chờ duyệt'):'')}><EmployeeSetup account={account} departments={departments} saved={updated=>setRows(rows=>rows.map(row=>row.id===account.id?{...row,...updated}:row))}/></AdminSection>}
+    {ownerAdmin&&<AdminSection title="Thông tin ngân hàng"><AccountBankPanel userId={account.id} editable/></AdminSection>}
     {account.accountRole!=='admin'&&<AccountPermissions account={account} ownerAdmin={ownerAdmin} lang={lang} busy={!!busy} onChange={(module,status)=>changeAccess(account,module,status)}/>}
     {account.accountRole!=='admin'&&<AdminSection title={t('Account actions','Thao tác tài khoản')}><div className="admin-account-actions"><button type="button" className="btn" disabled={!!busy} onClick={()=>void remove(account)}>{t('Delete account','Xóa tài khoản')}</button>
     <button className="btn" disabled={!!busy} onClick={()=>void toggle(account)}>{account.suspended?t('Restore access','Mở khóa'):t('Suspend','Khóa tài khoản')}</button></div></AdminSection>}

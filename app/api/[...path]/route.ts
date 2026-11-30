@@ -1,3 +1,4 @@
+import {accountBank} from '../../../lib/account-bank';
 import {bulkSalaryInput} from '../../../lib/bulk-salary';
 import {paymentReceipts,paymentReceiptXlsx,paymentReceiptPdf} from '../../../lib/payment-receipt';
 import {payrollBranding} from '../../../lib/payroll-branding';
@@ -42,7 +43,7 @@ import {composePhrasebook,validatePhrase,PhraseError} from '../../../lib/phraseb
 import {validateProfile,ProfileError} from '../../../lib/profile';
 import {generateAI,validateAIInput,AIError,getAIConfig} from '../../../lib/ai';
 import {getDb} from '../../../db';
-import {emailVerificationLimits,emailVerifications,users,sessions,teams,members,tasks,understandings,comments,attempts,aiUsage,profiles,phraseEntries,practiceEntries,leaderVotes,taskCollaborators,subtasks,taskCompletions,personalEntries,accountAccess,payrollEntries,moduleApprovals,printSettings,removedAccounts,aptisChallenges,employeeAssignments,attendanceEntries,attendanceAudit,departments,accountDepartments,attendancePhotos,evidenceChangeRequests,salaryPayments,salaryPaymentBatches,attendanceNotifications,passwordRecovery,attendanceImportBatches,workScheduleClosures,workSchedules,workScheduleCapacities,workScheduleCapacityLock} from '../../../db/schema';
+import {accountBanks,emailVerificationLimits,emailVerifications,users,sessions,teams,members,tasks,understandings,comments,attempts,aiUsage,profiles,phraseEntries,practiceEntries,leaderVotes,taskCollaborators,subtasks,taskCompletions,personalEntries,accountAccess,payrollEntries,moduleApprovals,printSettings,removedAccounts,aptisChallenges,employeeAssignments,attendanceEntries,attendanceAudit,departments,accountDepartments,attendancePhotos,evidenceChangeRequests,salaryPayments,salaryPaymentBatches,attendanceNotifications,passwordRecovery,attendanceImportBatches,workScheduleClosures,workSchedules,workScheduleCapacities,workScheduleCapacityLock} from '../../../db/schema';
 import {like,and,or,eq,gt,desc,sql,inArray,isNull} from 'drizzle-orm';
 import {phrases,categories,questions} from '../../../lib/content';
 import {canEdit,taskChanged,scoreAnswers} from '../../../lib/policy';
@@ -116,6 +117,7 @@ async function handle(req:Request){
    const u=await db.select().from(users).where(eq(users.email,email)).limit(1).then(rows=>rows[0]);
    if(path[1]==='register'){
     check(password.length>=8);check(!u,'EMAIL_EXISTS',409);const name=str(body.name,80);
+    let banking:ReturnType<typeof accountBank>;try{banking=accountBank(body)}catch{throw new ApiError('BANK_INVALID')}
     const time=Date.now(),encoded=await hash(password);
     return db.transaction(async tx=>{
      const ip=req.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim()||req.headers.get('x-real-ip')||'unknown';
@@ -128,6 +130,7 @@ async function handle(req:Request){
      }
      const account={id:uid(),name,email,password:encoded,demo:0};
      await tx.insert(users).values(account);
+     if(banking.bankBin)await tx.insert(accountBanks).values({userId:account.id,...banking,updatedBy:account.id,updatedAt:now()});
      await tx.delete(emailVerifications).where(eq(emailVerifications.email,email));
      return session(account,tx);
     });
@@ -175,6 +178,14 @@ async function handle(req:Request){
  async function managesEmployee(id:string){return canManageDepartment(ownerAdmin,departmentManager,departmentContext,await employeeDepartment(id))}
  async function departmentEmployeeIds(){if(!departmentManager)return [];return (await db.select({userId:accountDepartments.userId}).from(accountDepartments).where(and(eq(accountDepartments.departmentId,currentDepartment.departmentId),eq(accountDepartments.status,'approved')))).map(row=>row.userId)}
 
+ async function bankInfo(ids:string[]){return ids.length?Object.fromEntries((await db.select().from(accountBanks).where(inArray(accountBanks.userId,[...new Set(ids)]))).map(row=>[row.userId,{bankBin:row.bankBin,bankName:row.bankName,accountNumber:row.accountNumber}])):{}}
+ if(path[0]==='account-bank'&&path.length===2){
+  const id=path[1];check(!user.demo&&(ownerAdmin||id===user.id||departmentManager&&await managesEmployee(id)),'FORBIDDEN',403);
+  if(method==='GET'){const banks=await bankInfo([id]);return ok(banks[id]||{bankBin:'',bankName:'',accountNumber:''})}
+  check(method==='PATCH'&&ownerAdmin,'FORBIDDEN',403);const [target]=await db.select({id:users.id}).from(users).where(eq(users.id,id));check(target,'NOT_FOUND',404);
+  let data:ReturnType<typeof accountBank>;try{data=accountBank(body)}catch{throw new ApiError('BANK_INVALID')}
+  await db.insert(accountBanks).values({userId:id,...data,updatedBy:user.id,updatedAt:now()}).onDuplicateKeyUpdate({set:{...data,updatedBy:user.id,updatedAt:now()}});return ok(data);
+ }
  if(path[0]==='appearance'&&path.length===1){
   const readAppearance=async()=>{const [row]=await db.select().from(printSettings).where(eq(printSettings.id,'appearance'));const saved=row?.data as any;return {layout:isLayout(saved?.layout)?saved.layout:'standard'}};
   if(method==='GET')return ok(await readAppearance());
@@ -647,7 +658,8 @@ async function handle(req:Request){
   const [template]=await db.select().from(printSettings).where(eq(printSettings.id,'payroll'));
   const brandRows=await db.select().from(printSettings).where(like(printSettings.id,'pb-%'));
   const byDepartment=Object.fromEntries(brandRows.filter(row=>ownerAdmin||row.id==='pb-'+departmentId.replaceAll('-','')).map(row=>[(row.data as any).departmentId,row.data]));
-  const printTemplate={...printDefaults,...template?.data as object,...byDepartment[departmentId] as object,byDepartment};
+  const bankByUser=await bankInfo(visible.map(row=>row.recipientId).filter(Boolean));
+  const printTemplate={bankByUser,...printDefaults,...template?.data as object,...byDepartment[departmentId] as object,byDepartment};
   if(path[1]==='export'){
    const format=url.searchParams.get('format'),kind=url.searchParams.get('kind');check((format==='xlsx'||format==='pdf')&&(kind==='ledger'||kind==='slips'));
    const exportRows=kind==='slips'&&!year&&url.searchParams.get('view')!=='consolidated'?visible.map(row=>consolidated.find(statement=>payrollIdentityKey(statement)===payrollIdentityKey(row))||row):visible;
@@ -758,7 +770,7 @@ async function handle(req:Request){
   const [template]=await db.select().from(printSettings).where(eq(printSettings.id,'payroll')).limit(1);
   const brandingIds=[...new Set(ownRows.map(row=>'pb-'+String(row.departmentId).replaceAll('-','')))];
   const brandRows=brandingIds.length?await db.select().from(printSettings).where(inArray(printSettings.id,brandingIds)):[];
-  return ok({slips,template:{...printDefaults,...template?.data as object,byDepartment:Object.fromEntries(brandRows.map(row=>[(row.data as any).departmentId,row.data]))}});
+  return ok({slips,template:{bankByUser:await bankInfo([user.id]),...printDefaults,...template?.data as object,byDepartment:Object.fromEntries(brandRows.map(row=>[(row.data as any).departmentId,row.data]))}});
  }
  if(path[0]==='attendance-import'){
   check(ownerAdmin,'FORBIDDEN',403);check(method==='POST'&&path.length===1,'NOT_FOUND',404);
@@ -811,7 +823,7 @@ async function handle(req:Request){
    const bytes=bundle?await attendanceReportBundle(report,format,company):format==='xlsx'?await attendanceReportXlsx(report,company):await attendanceReportPdf(report,company);
    return new Response(Buffer.from(bytes),{headers:{'Content-Type':bundle?'application/zip':format==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'application/pdf','Content-Disposition':`attachment; filename="Bang_cham_cong_${period}${bundle?'_da_chon':employeeId?'_ca_nhan':'_tap_the'}.${bundle?'zip':format}"`,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
   }
-  return ok({...report,employees:options});
+  return ok({...report,bankByUser:await bankInfo(report.people.map(item=>item.person.id)),employees:options});
  }
  if(path[0]==='attendance-notifications'){
   check(ownerAdmin||departmentManager,'FORBIDDEN',403);

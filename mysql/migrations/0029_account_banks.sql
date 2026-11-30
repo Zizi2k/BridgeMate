@@ -1,0 +1,1 @@
+CREATE TABLE account_banks (user_id VARCHAR(36) NOT NULL PRIMARY KEY,bank_bin VARCHAR(6) NOT NULL,bank_name VARCHAR(120) NOT NULL,account_number VARCHAR(19) NOT NULL,updated_by VARCHAR(36) NOT NULL,updated_at VARCHAR(32) NOT NULL,FOREIGN KEY (user_id) REFERENCES users(id));

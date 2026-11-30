@@ -20,7 +20,7 @@ export const printDefaults={
  base:'Lương chính',allowance:'Phụ cấp',insurance:'Bảo hiểm xã hội',tax:'Thuế thu nhập cá nhân',commission:'Hoa hồng',deductions:'Các khoản phải trừ',advance:'Tiền tạm ứng',
  total:'Tổng thu nhập',balance:'Còn lại',payer:'Người lập phiếu',receiver:'Người nhận',
 };
-export type PrintTemplate=typeof printDefaults & {logo?:string;departmentTitle?:string;preparedBy?:string;byDepartment?:Record<string,any>};
+export type PrintTemplate=typeof printDefaults & {bankByUser?:Record<string,any>;logo?:string;departmentTitle?:string;preparedBy?:string;byDepartment?:Record<string,any>};
 export function validatePrintTemplate(input:Record<string,unknown>):PrintTemplate|null{
  const output={...printDefaults};
  for(const key of Object.keys(output) as Array<keyof typeof printDefaults>){

@@ -1,11 +1,13 @@
 'use client';
 import {actionFetch} from '../lib/action-feedback';
+import AccountBankPanel from './account-bank';
+import {payslipThanks} from '../lib/account-bank';
 import {vietQrBanks} from '../lib/vietqr-banks';
 import {payrollQr} from '../lib/payroll-qr';
 import {useEffect,useState,type FormEvent} from 'react';
 import {printDefaults,type PrintTemplate} from '../lib/module-access';
 
-type Slip={departmentId?:string;workDetails?:import('../lib/daily-work').WorkDetail[];paid?:number;isConsolidated?:boolean;fromPeriod?:string;periods?:{period:string;total:number;advance:number;paid:number;balance:number}[];id:string;worker:string;work:string;employeeCode?:string;period:string;total:number;commission:number;advance:number;balance:number};
+type Slip={recipientId?:string;departmentName?:string;departmentId?:string;workDetails?:import('../lib/daily-work').WorkDetail[];paid?:number;isConsolidated?:boolean;fromPeriod?:string;periods?:{period:string;total:number;advance:number;paid:number;balance:number}[];id:string;worker:string;work:string;employeeCode?:string;period:string;total:number;commission:number;advance:number;balance:number};
 const keys=Object.keys(printDefaults) as Array<keyof typeof printDefaults>;
 const headings:Partial<Record<keyof PrintTemplate,string>>={company:'Công ty',address:'Địa chỉ',salaryTitle:'Tiêu đề phiếu lương',advanceTitle:'Tiêu đề phiếu tạm ứng'};
 
@@ -40,7 +42,8 @@ export default function PrintPayroll({entry,advance,onClose,readOnlyTemplate}:{e
  const [adjustments,setAdjustments]=useState({allowance:0,insurance:0,tax:0});
  const total=entry.total+adjustments.allowance;
  const remaining=entry.balance+adjustments.allowance-adjustments.insurance-adjustments.tax;
- const [bank,setBank]=useState('');
+ const savedBank=readOnlyTemplate?.bankByUser?.[entry.recipientId||''];
+ const [bank,setBank]=useState(savedBank?.bankBin||'');
  const [bankQuery,setBankQuery]=useState('');
  const [searchOpen,setSearchOpen]=useState(false);
  const [owner,setOwner]=useState<{key:string;name:string}|null>(null);
@@ -49,7 +52,7 @@ export default function PrintPayroll({entry,advance,onClose,readOnlyTemplate}:{e
  const fold=(text:string)=>text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');
  const matchedBanks=vietQrBanks.filter(item=>fold([item.name,item.fullName,item.code,item.bin].join(' ')).includes(fold(bankQuery.trim())));
  const [otherBin,setOtherBin]=useState('');
- const [account,setAccount]=useState('');
+ const [account,setAccount]=useState(savedBank?.accountNumber||'');
  const [generated,setGenerated]=useState<{payload:string;image:string}|null>(null);
  const [qrBusy,setQrBusy]=useState(false),[qrError,setQrError]=useState('');
  const amount=advance?entry.advance:remaining;
@@ -133,7 +136,7 @@ export default function PrintPayroll({entry,advance,onClose,readOnlyTemplate}:{e
    {error&&<p role="alert">Không tải được mẫu in.</p>}
   </div>
   {template&&<article className="pay-slip-page">
-   <header>{template.logo&&<img src={template.logo} alt="Logo Ban" style={{maxWidth:100,maxHeight:70,objectFit:'contain'}}/>}<strong>{template.departmentTitle||template.company}</strong><p>{template.address}</p></header>
+   <header>{template.logo&&<img src={template.logo} alt="Logo Ban" style={{maxWidth:100,maxHeight:70,objectFit:'contain'}}/>}<strong>{template.departmentTitle||entry.departmentName||'PHÒNG BAN'}</strong><p>{template.address}</p></header>
    <h2>{entry.isConsolidated?'PHIẾU LƯƠNG CỘNG GỘP':advance?template.advanceTitle:template.salaryTitle}</h2>
    <p className="pay-slip-center">Ngày lập {date.split('-').reverse().join('/')} · Kỳ lương {entry.period.split('-').reverse().join('/')}</p>
    <table><thead><tr><th>STT</th><th>Thông tin</th><th>Giá trị</th></tr></thead><tbody>
@@ -155,7 +158,8 @@ export default function PrintPayroll({entry,advance,onClose,readOnlyTemplate}:{e
    </tbody></table>
    {!!entry.workDetails?.length&&<><h3>Chi tiết công việc tính đơn giá riêng</h3><table><thead><tr><th>Ngày / Công việc</th><th>Cách tính</th><th>Tiền công</th><th>Điều chỉnh vào lương</th><th>Ghi chú</th></tr></thead><tbody>{entry.workDetails.map(item=><tr key={item.id}><td>{item.day}<br/>{item.title}</td><td>{item.kind==='replace'?'Đổi đơn giá':'Ngoài ca'}<br/>{item.basis==='hour'?`${item.minutes/60} giờ × ${money(item.rate)}`:'Trọn việc'}</td><td>{money(item.earned)}</td><td>{money(item.amount)}</td><td style={{whiteSpace:'pre-wrap'}}>{item.note}</td></tr>)}</tbody></table><p>Đổi đơn giá chỉ cộng/trừ phần chênh lệch so với lương thường để không tính trùng.</p></>}
    {entry.isConsolidated&&entry.periods&&<><h3>Chi tiết công nợ từng kỳ</h3><table><thead><tr><th>Kỳ lương</th><th>Tổng lương</th><th>Đã ứng</th><th>Đã trả</th><th>Còn phải trả</th></tr></thead><tbody>{entry.periods.map(row=><tr key={row.period}><td>{row.period}</td><td>{money(row.total)}</td><td>{money(row.advance)}</td><td>{money(row.paid)}</td><td>{money(row.balance)}</td></tr>)}</tbody></table><p>Còn phải trả = tổng lương − các khoản đã ứng − lương đã thanh toán.</p></>}
-   {payload&&<section className="pay-slip-transfer" aria-label="Thông tin chuyển khoản">
+   {savedBank&&entry.recipientId&&<AccountBankPanel userId={entry.recipientId} initial={savedBank} amount={amount}/>}
+   {!savedBank&&payload&&<section className="pay-slip-transfer" aria-label="Thông tin chuyển khoản">
     <div><strong>Thông tin chuyển khoản</strong>
      <p>Ngân hàng: {selectedBank?.name||'BIN '+bin}</p>
      <p>Số tài khoản: {receiverAccount}</p>
@@ -166,6 +170,7 @@ export default function PrintPayroll({entry,advance,onClose,readOnlyTemplate}:{e
     {qr&&<img src={qr} alt="Mã VietQR chuyển khoản" width={144} height={144}/>}
    </section>}
    <footer><strong>{template.payer}{template.preparedBy&&<span style={{display:'block',marginTop:35}}>{template.preparedBy}</span>}</strong><strong>{template.receiver}</strong></footer>
+   <p style={{textAlign:'right',marginTop:32}}>{payslipThanks}</p>
   </article>}
  </div>;
 }
