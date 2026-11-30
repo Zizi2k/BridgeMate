@@ -1,3 +1,5 @@
+import {bulkSalaryInput} from '../../../lib/bulk-salary';
+import {paymentReceipts,paymentReceiptXlsx,paymentReceiptPdf} from '../../../lib/payment-receipt';
 import {payrollBranding} from '../../../lib/payroll-branding';
 import {isLayout} from '../../../lib/appearance';
 import {tokenDigest,validVerificationToken} from '../../../lib/email-verification';
@@ -527,6 +529,48 @@ async function handle(req:Request){
   await attendancePayroll(period,true,false,undefined,employeeId,true);
   return ok({saved:true});
  }
+ async function recordSalaryPayment(tx:any,{employeeId,departmentId,period,batchId,kind,amount,paidAt,note,oldestFirst,requestHash,full=false}:any){
+   await tx.insert(salaryPaymentBatches).values({id:batchId,requestHash,recipientId:employeeId,departmentId,createdBy:user.id,createdAt:now()}).onDuplicateKeyUpdate({set:{id:batchId}});
+   const [batch]=await tx.select().from(salaryPaymentBatches).where(eq(salaryPaymentBatches.id,batchId)).for('update');
+   check(batch.requestHash===requestHash&&batch.recipientId===employeeId&&batch.departmentId===departmentId,'PAYMENT_RETRY_CHANGED',409);
+   const [employee]=await tx.select().from(employeeAssignments).where(eq(employeeAssignments.userId,employeeId)).for('update');check(employee,'NOT_FOUND',404);
+   const previous=await tx.select().from(salaryPayments).where(eq(salaryPayments.batchId,batchId)).for('update');
+   if(previous.length){check(previous.every((row:any)=>row.requestHash===requestHash),'PAYMENT_RETRY_CHANGED',409);check(previous.every((row:any)=>!row.voided),'PAYMENT_VOIDED',409);return {batchId,reused:true}}
+   const source=await tx.select().from(payrollEntries).where(and(like(payrollEntries.scopeId,'team:%'),sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.recipientId')) = ${employeeId}`,sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.period')) <= ${period}`)).for('update');
+   const currentEmployeeDepartment=await employeeDepartment(employeeId);
+   const records=source.map((row:any)=>({...row.data as Record<string,any>,id:row.id}) as Record<string,any>).filter((row:any)=>(row.departmentId||currentEmployeeDepartment)===departmentId).map((row:any)=>({...row,departmentId}) as Record<string,any>);
+   const payments=await tx.select().from(salaryPayments).where(and(eq(salaryPayments.recipientId,employeeId),eq(salaryPayments.departmentId,departmentId),sql`${salaryPayments.period} <= ${period}`));
+   const monthly=settlePayroll(records,payments);
+   if(full){const balance=monthly.filter((row:any)=>row.period===period).reduce((sum,row)=>sum+row.balance,0);check(balance===amount,'PAYMENT_BALANCE_CHANGED',409)}
+   let allocations:{period:string;amount:number}[];
+   if(kind==='salary'){try{allocations=allocateSalary(monthly,amount,period,oldestFirst)}catch{throw new ApiError('PAYMENT_EXCEEDS_BALANCE',409)}}
+   else{check(records.some((row:any)=>row.period===period),'PAYROLL_NOT_READY',409);allocations=[{period,amount}]}
+   const [department]=await tx.select().from(departments).where(eq(departments.id,departmentId));check(department,'NOT_FOUND',404);
+   const createdAt=now();
+   for(const allocation of allocations){const id=createHash('sha256').update(batchId+':'+allocation.period).digest('hex').slice(0,36);await tx.insert(salaryPayments).values({id,batchId,requestHash,recipientId:employeeId,departmentId,period:allocation.period,kind,amount:allocation.amount,paidAt,note,metadata:{worker:employee.name,employeeCode:employee.code,departmentName:department.name},createdBy:user.id,createdAt})}
+   return {batchId,allocations};
+ }
+ if(path[0]==='salary-payment-bulk'){
+  check((ownerAdmin||departmentManager)&&!user.demo,'FORBIDDEN',403);check(method==='POST'&&path.length===1,'NOT_FOUND',404);
+  let input:ReturnType<typeof bulkSalaryInput>;try{input=bulkSalaryInput(body)}catch{throw new ApiError('INVALID_BULK_PAYMENT')}
+  check(ownerAdmin||input.departmentId===currentDepartment.departmentId,'FORBIDDEN',403);
+  for(const item of input.items){check(await managesEmployee(item.recipientId),'FORBIDDEN',403);check(await employeeDepartment(item.recipientId)===input.departmentId,'FORBIDDEN',403)}
+  const results=await db.transaction(async tx=>{
+   const saved=[];
+   for(const item of input.items){const args={employeeId:item.recipientId,departmentId:input.departmentId,period:input.period,batchId:item.batchId,kind:input.mode==='advance'?'advance':'salary',amount:item.amount,paidAt:input.paidAt,note:input.note,oldestFirst:false,full:input.mode==='full'};const requestHash=createHash('sha256').update(JSON.stringify(args)).digest('hex');saved.push(await recordSalaryPayment(tx,{...args,requestHash}))}
+   return saved;
+  });return ok({results},201);
+ }
+ if(path[0]==='salary-payment-receipts'){
+  check((ownerAdmin||departmentManager)&&!user.demo,'FORBIDDEN',403);check(method==='GET'&&path.length===1,'NOT_FOUND',404);
+  const ids=[...new Set(url.searchParams.getAll('batchId'))];check(ids.length>0&&ids.length<=100&&ids.every(id=>/^[0-9a-f-]{36}$/i.test(id)));
+  const rows=await db.select().from(salaryPayments).where(inArray(salaryPayments.batchId,ids));check(ids.every(id=>rows.some(row=>row.batchId===id)),'NOT_FOUND',404);check(rows.every(row=>!row.voided),'PAYMENT_VOIDED',409);
+  for(const row of rows)check((ownerAdmin||row.departmentId===currentDepartment.departmentId)&&await managesEmployee(row.recipientId),'FORBIDDEN',403);
+  const departmentIds=[...new Set(rows.map(row=>row.departmentId))];const brands=await db.select().from(printSettings).where(inArray(printSettings.id,departmentIds.map(id=>'pb-'+id.replaceAll('-',''))));
+  const branding=Object.fromEntries(brands.map(row=>[(row.data as any).departmentId,row.data]));
+  const receipts=paymentReceipts(rows);const format=url.searchParams.get('format');check(format==='xlsx'||format==='pdf');const bytes=format==='xlsx'?await paymentReceiptXlsx(receipts,branding):await paymentReceiptPdf(receipts,branding);
+  return new Response(Buffer.from(bytes),{headers:{'Content-Type':format==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'application/pdf','Content-Disposition':`attachment; filename="Phieu_chi_luong.${format}"`,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
+ }
  if(path[0]==='salary-payments'){
   check(ownerAdmin||departmentManager,'FORBIDDEN',403);
   let recipientId=method==='GET'?url.searchParams.get('employeeId'):body.recipientId;
@@ -559,26 +603,7 @@ async function handle(req:Request){
   const oldestFirst=body.oldestFirst===true;
   check(kind!=='advance'||!oldestFirst);
   const requestHash=createHash('sha256').update(JSON.stringify({employeeId,departmentId,period,kind,amount,paidAt,note,oldestFirst})).digest('hex');
-  return db.transaction(async tx=>{
-   await tx.insert(salaryPaymentBatches).values({id:batchId,requestHash,recipientId:employeeId,departmentId,createdBy:user.id,createdAt:now()}).onDuplicateKeyUpdate({set:{id:batchId}});
-   const [batch]=await tx.select().from(salaryPaymentBatches).where(eq(salaryPaymentBatches.id,batchId)).for('update');
-   check(batch.requestHash===requestHash&&batch.recipientId===employeeId&&batch.departmentId===departmentId,'PAYMENT_RETRY_CHANGED',409);
-   const [employee]=await tx.select().from(employeeAssignments).where(eq(employeeAssignments.userId,employeeId)).for('update');check(employee,'NOT_FOUND',404);
-   const previous=await tx.select().from(salaryPayments).where(eq(salaryPayments.batchId,batchId)).for('update');
-   if(previous.length){check(previous.every(row=>row.requestHash===requestHash),'PAYMENT_RETRY_CHANGED',409);check(previous.every(row=>!row.voided),'PAYMENT_VOIDED',409);return ok({batchId,reused:true})}
-   const source=await tx.select().from(payrollEntries).where(and(like(payrollEntries.scopeId,'team:%'),sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.recipientId')) = ${employeeId}`,sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.period')) <= ${period}`)).for('update');
-   const currentEmployeeDepartment=await employeeDepartment(employeeId);
-   const records=source.map(row=>({...row.data as Record<string,any>,id:row.id}) as Record<string,any>).filter(row=>(row.departmentId||currentEmployeeDepartment)===departmentId).map(row=>({...row,departmentId}) as Record<string,any>);
-   const payments=await tx.select().from(salaryPayments).where(and(eq(salaryPayments.recipientId,employeeId),eq(salaryPayments.departmentId,departmentId),sql`${salaryPayments.period} <= ${period}`));
-   const monthly=settlePayroll(records,payments);
-   let allocations:{period:string;amount:number}[];
-   if(kind==='salary'){try{allocations=allocateSalary(monthly,amount,period,oldestFirst)}catch{throw new ApiError('PAYMENT_EXCEEDS_BALANCE',409)}}
-   else{check(records.some(row=>row.period===period),'PAYROLL_NOT_READY',409);allocations=[{period,amount}]}
-   const [department]=await tx.select().from(departments).where(eq(departments.id,departmentId));check(department,'NOT_FOUND',404);
-   const createdAt=now();
-   for(const allocation of allocations){const id=createHash('sha256').update(batchId+':'+allocation.period).digest('hex').slice(0,36);await tx.insert(salaryPayments).values({id,batchId,requestHash,recipientId:employeeId,departmentId,period:allocation.period,kind,amount:allocation.amount,paidAt,note,metadata:{worker:employee.name,employeeCode:employee.code,departmentName:department.name},createdBy:user.id,createdAt})}
-   return ok({batchId,allocations},201);
-  });
+  return ok(await db.transaction(async tx=>recordSalaryPayment(tx,{employeeId,departmentId,period,batchId,kind,amount,paidAt,note,oldestFirst,requestHash})),201);
  }
  if(path[0]==='payroll-branding'&&path.length===1){
   check(ownerAdmin||departmentManager,'FORBIDDEN',403);const id=method==='GET'?url.searchParams.get('departmentId'):body.departmentId;

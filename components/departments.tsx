@@ -5,6 +5,7 @@ import DailyWork from './daily-work';
 import {useEffect,useState,useRef} from 'react';
 import PrintPayroll from './print-payroll';
 import SalarySettlement from './salary-settlement';
+import BulkSalarySettlement from './bulk-salary-settlement';
 import {groupPayrollReport,payrollReportKey,payrollIdentityKey,type PayrollReportRow} from '../lib/payroll-report';
 export type Department={id:string;name:string;active:number};
 export async function departmentRequest(path:string,method='GET',body?:object){
@@ -33,6 +34,7 @@ export function DepartmentAdmin({departments,onChanged}:{departments:Department[
 export default function DepartmentPayroll({ownerAdmin}:{ownerAdmin:boolean}){
  const [period,setPeriod]=useState(()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit'}).format(new Date())),[q,setQ]=useState(''),[departmentId,setDepartmentId]=useState(''),[departments,setDepartments]=useState<Department[]>([]);
  const [range,setRange]=useState('month'),[year,setYear]=useState(()=>String(new Date().getFullYear())),[kind,setKind]=useState<'ledger'|'slips'|'arrears'>('ledger'),[exporting,setExporting]=useState(false),[revision,setRevision]=useState(0);
+ const [bulkPayment,setBulkPayment]=useState(false);
  const [paymentTarget,setPaymentTarget]=useState<PayrollReportRow|null>(null),[notice,setNotice]=useState('');
  const [result,setResult]=useState<any>(null),[error,setError]=useState(''),[slip,setSlip]=useState<any>(null);
  function filters(){return new URLSearchParams({...range==='year'?{year}:{period},q,departmentId})}
@@ -61,6 +63,8 @@ export default function DepartmentPayroll({ownerAdmin}:{ownerAdmin:boolean}){
  <button className="btn" disabled={exporting} onClick={()=>{setQ('');setRevision(value=>value+1)}}>Xem toàn bộ nhân viên phòng ban</button></div>
  <div className="board-toolbar" style={{flexWrap:'wrap'}}><label>Nội dung xuất <select value={kind} onChange={e=>setKind(e.target.value as 'ledger'|'slips'|'arrears')}><option value="ledger">Bảng lương</option><option value="slips">Toàn bộ phiếu lương</option><option value="arrears">Phiếu cộng gộp nợ quá 2 tháng</option></select></label>
  <button className="btn" disabled={exporting||!groups.length} onClick={()=>void download('xlsx')}>{exporting?'Đang xuất…':'Xuất XLSX'}</button><button className="btn" disabled={exporting||!groups.length} onClick={()=>void download('pdf')}>Xuất PDF</button></div><p>File xuất áp dụng bộ lọc phòng ban, nhân viên và thời gian đang chọn. Mỗi phiếu lương được tách riêng theo nhân viên và tháng.</p>
+ {range==='month'&&<button className="btn primary" disabled={!result||!(departmentId||result?.brandingDepartmentId)} onClick={()=>setBulkPayment(true)}>Chi ứng / trả lương nhiều nhân viên</button>}
+ {bulkPayment&&result&&<BulkSalarySettlement rows={groups} period={period} departmentId={departmentId||result.brandingDepartmentId} onClose={()=>setBulkPayment(false)} onSaved={()=>{setNotice('Đã cập nhật chi trả hàng loạt vào phiếu lương.');setRevision(v=>v+1)}}/>}
  {notice&&<p role="status">{notice}</p>}{paymentTarget&&<SalarySettlement key={payrollReportKey(paymentTarget)+String(paymentTarget.isConsolidated)} row={paymentTarget} onClose={()=>setPaymentTarget(null)} onSaved={()=>{setPaymentTarget(null);setNotice('Đã cập nhật ứng / thanh toán. Công nợ đã được tính lại.');setRevision(value=>value+1)}}/>}
  <p>Còn phải trả = tổng lương − tiền đã ứng − lương đã thanh toán. Hãy ghi nhận các khoản đã trả trước đây để công nợ đúng; khoản ứng đã có trong bảng lương không nhập lại.</p>
  {error&&<p role="alert">{error}</p>}{!error&&!result&&<p>Đang tải bảng lương…</p>}
