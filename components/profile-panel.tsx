@@ -45,7 +45,7 @@ export default function ProfilePanel({userId,viewerId,lang,onSaved,allowPassword
  if(loading)return <div className="profile-loading" role="status"><Loader2 className="spin"/>{t('Loading profile…','Đang tải hồ sơ…')}</div>;
  if(!profile)return <p className="error" role="alert">{error}</p>;
  const shown=editing?draft:profile;
- return <div className={'profile-panel '+styles.panel+(editing?' '+styles.editing:'')}>
+ return <div className={'profile-panel '+styles.panel} tabIndex={0} role="region" aria-label={t('Scrollable profile information','Thông tin hồ sơ, cuộn để xem thêm')}>
   <div className="profile-cover"><span className="eyebrow">{t('A PERSON BEHIND EVERY IDEA','MỖI Ý TƯỞNG ĐỀU CÓ MỘT CÂU CHUYỆN')}</span><span className="profile-cover-art" aria-hidden="true">✦</span></div>
   <div className="profile-heading"><div className="profile-portrait">{shown.avatar?<img src={shown.avatar} alt={shown.name}/>:<UserRound size={42}/>}</div><div><span className="eyebrow">{own?t('MY PROFILE','HỒ SƠ CỦA TÔI'):t('TEAMMATE PROFILE','HỒ SƠ THÀNH VIÊN')}</span><h2>{shown.name}</h2></div></div>
   <nav className={styles.tabBar} role="tablist" aria-label={t('Profile sections','Các mục hồ sơ')}>

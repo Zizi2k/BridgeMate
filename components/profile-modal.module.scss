@@ -28,23 +28,45 @@
 }
 
 .modal > :global(.profile-panel) {
+  flex: 1 1 auto;
   min-height: 0;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .panel {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-}
-
-.panel.editing {
+  min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
-  scrollbar-width: none;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--primary) var(--surface);
 }
 
-.panel.editing::-webkit-scrollbar {
-  display: none;
+.panel > * {
+  flex-shrink: 0;
+}
+
+.panel::-webkit-scrollbar {
+  width: 0.5rem;
+}
+
+.panel::-webkit-scrollbar-track {
+  background: var(--surface);
+}
+
+.panel::-webkit-scrollbar-thumb {
+  border: 0.1rem solid var(--surface);
+  border-radius: 1rem;
+  background: var(--primary);
+}
+
+.panel:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
 }
 
 .tabBar {
