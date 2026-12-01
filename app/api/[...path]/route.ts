@@ -892,7 +892,7 @@ async function handle(req:Request){
   const audits=entryIds.length?await db.select({entryId:attendanceAudit.entryId,data:attendanceAudit.data,createdAt:attendanceAudit.createdAt,actorName:users.name}).from(attendanceAudit).leftJoin(users,eq(users.id,attendanceAudit.actorId)).where(inArray(attendanceAudit.entryId,entryIds)).orderBy(attendanceAudit.createdAt):[];
   const jobs=ids.length?await db.select().from(payrollEntries).where(and(eq(payrollEntries.scopeId,'team:daily-work'),sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.period')) = ${period}`,inArray(sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.recipientId'))`,ids),ownerAdmin?undefined:sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.departmentId')) = ${currentDepartment.departmentId}`)):[];
   const configs=await managementConfigs();
-  const report=buildAttendanceReport(period,selected,ownerAdmin?relevant:relevant.map(row=>({...row,payBasis:null,payRate:null,payNote:null})),audits,jobs.map(row=>{const data=row.data as any;return ownerAdmin?data:{...data,workDetails:netWorkDetails(data.workDetails||[],departmentFee(configs,data.departmentId))}}));
+  const report=buildAttendanceReport(period,selected,ownerAdmin?relevant:relevant.map(row=>departmentFee(configs,options.find(person=>person.id===row.userId)?.departmentId||'')>0?{...row,payBasis:null,payRate:null,payNote:null}:row),audits,jobs.map(row=>{const data=row.data as any;return ownerAdmin?data:{...data,workDetails:netWorkDetails(data.workDetails||[],departmentFee(configs,data.departmentId))}}));
   const format=url.searchParams.get('format');
   if(format){
    check(format==='xlsx'||format==='pdf');check(report.people.length>0,'NO_ATTENDANCE',409);
@@ -932,8 +932,9 @@ async function handle(req:Request){
     db.select().from(employeeAssignments).where(ownerAdmin?undefined:inArray(employeeAssignments.userId,ids)),
     currentDepartment?db.select({name:departments.name}).from(departments).where(eq(departments.id,currentDepartment.departmentId)):Promise.resolve([]),
    ]);
+   const hasPrivatePricing=!ownerAdmin&&departmentFee(await managementConfigs(),currentDepartment?.departmentId||'')>0;
    const pendingPhotos=rows.length?await db.select({entryId:attendancePhotos.entryId}).from(evidenceChangeRequests).innerJoin(attendancePhotos,eq(attendancePhotos.id,evidenceChangeRequests.photoId)).where(and(eq(evidenceChangeRequests.status,'pending'),gt(attendancePhotos.expiresAt,now()),inArray(attendancePhotos.entryId,rows.map(row=>row.id)))):[];
-   return ok({mailConfigured:ownerAdmin?attendanceMailConfigured():undefined,photoChangeEntryIds:[...new Set(pendingPhotos.map(row=>row.entryId))],rows:rows.filter(row=>row.day.startsWith(period)).map(row=>!ownerAdmin&&row.payBasis?{...row,payRate:null,payNote:'Đơn giá được thể hiện trên phiếu lương'}:row),employees:await visibleEmployees(employees),currentUserId:user.id,admin:ownerAdmin||departmentManager,ownerAdmin,departmentName:department[0]?.name||null,activeShift:(()=>{const row=findOpenAttendance(rows.filter(row=>row.userId===user.id));return row&&!ownerAdmin?{...row,payRate:null,payNote:null}:row||null})()});
+   return ok({mailConfigured:ownerAdmin?attendanceMailConfigured():undefined,photoChangeEntryIds:[...new Set(pendingPhotos.map(row=>row.entryId))],rows:rows.filter(row=>row.day.startsWith(period)).map(row=>hasPrivatePricing&&row.payBasis?{...row,payRate:null,payNote:'Đơn giá được thể hiện trên phiếu lương'}:row),employees:await visibleEmployees(employees),currentUserId:user.id,admin:ownerAdmin||departmentManager,ownerAdmin,departmentName:department[0]?.name||null,activeShift:(()=>{const row=findOpenAttendance(rows.filter(row=>row.userId===user.id));return row&&hasPrivatePricing?{...row,payRate:null,payNote:null}:row||null})()});
   }
   if(path[1]==='preview'||path[1]==='sync'){
    check(ownerAdmin||departmentManager,'FORBIDDEN',403);check(method==='POST');
