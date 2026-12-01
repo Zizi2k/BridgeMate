@@ -14,7 +14,7 @@ async function capturedPhoto(file:File){
  }finally{URL.revokeObjectURL(url)}
 }
 export default function AttendancePhotoPicker({files,onChange,disabled=false,multiple=false,label='Ảnh minh chứng',maxFiles=10,onPreparingChange}:{files:File[];onChange:(files:File[])=>void;disabled?:boolean;multiple?:boolean;label?:string;maxFiles?:number;onPreparingChange?:(busy:boolean)=>void}){
- const gallery=useRef<HTMLInputElement>(null);const [busy,setBusy]=useState(false),[error,setError]=useState(''),[previews,setPreviews]=useState<{file:File;url:string}[]>([]);
+ const gallery=useRef<HTMLInputElement>(null),camera=useRef<HTMLInputElement>(null);const [busy,setBusy]=useState(false),[error,setError]=useState(''),[previews,setPreviews]=useState<{file:File;url:string}[]>([]);
  useEffect(()=>{let active=true;const urls:string[]=[];void Promise.all(files.map(async file=>{try{if(!evidencePreviewMime(new Uint8Array(await file.slice(0,32).arrayBuffer())))return null;const url=URL.createObjectURL(file);urls.push(url);return {file,url}}catch{return null}})).then(images=>{if(active)setPreviews(images.filter((image):image is {file:File;url:string}=>image!==null));else urls.forEach(url=>URL.revokeObjectURL(url))});return()=>{active=false;urls.forEach(url=>URL.revokeObjectURL(url))}},[files]);
 
  async function select(selected:File[]){if(!selected.length)return;setBusy(true);onPreparingChange?.(true);setError('');if(!multiple)onChange([]);try{
@@ -22,6 +22,8 @@ export default function AttendancePhotoPicker({files,onChange,disabled=false,mul
   const next=multiple?[...files,...chosen]:[chosen[0]];if(next.length>(multiple?maxFiles:1))throw Error('Bạn có thể chọn tối đa '+(multiple?maxFiles:1)+' ảnh trong lần này.');onChange(next);
  }catch(error){setError(error instanceof Error?error.message:'Không đọc được ảnh.')}finally{setBusy(false);onPreparingChange?.(false)}}
  return <div className="attendance-photo-picker"><strong>{label}</strong><div style={{display:'flex',gap:8,flexWrap:'wrap',margin:'8px 0'}}>
+ <button type="button" className="btn" disabled={disabled||busy} onClick={()=>camera.current?.click()}>Chụp ảnh trực tiếp</button>
+ <input ref={camera} type="file" accept="image/*" capture="environment" hidden aria-label="Chụp ảnh minh chứng bằng camera" disabled={disabled||busy} onChange={event=>{const selected=Array.from(event.currentTarget.files||[]);event.currentTarget.value='';void select(selected)}}/>
  <button type="button" className="btn primary" disabled={disabled||busy} onClick={()=>gallery.current?.click()}>Tải ảnh lên</button>
  <input ref={gallery} type="file" accept="image/*" hidden multiple={multiple} aria-label="Chọn ảnh minh chứng từ thiết bị" disabled={disabled||busy} onChange={event=>{const selected=Array.from(event.currentTarget.files||[]);event.currentTarget.value='';void select(selected)}}/>
  </div><small>Trên điện thoại hỗ trợ, nút chụp mở camera. Ảnh chụp lớn sẽ được tối ưu để tải lên, tối đa 3 MB/ảnh. Trên máy không hỗ trợ camera, dùng nút chọn ảnh.</small>

@@ -1,0 +1,10 @@
+
+.section { min-width: 0; }
+.form { display: grid; gap: 1rem; margin-top: 1rem; }
+.form input:not([type=checkbox]), .form select, .form textarea {
+ min-height: 2.75rem; padding: .65rem .8rem; border: 1px solid var(--border);
+ border-radius: .65rem; background: var(--surface); color: var(--text); font: inherit;
+}
+.form textarea { min-height: 5rem; resize: vertical; }
+.form input:focus-visible, .form select:focus-visible, .form textarea:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.form p[role=alert] { color: var(--danger, #b74747); }

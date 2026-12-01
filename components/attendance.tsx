@@ -9,9 +9,8 @@ import AttendanceCamera from './attendance-camera';
 import AttendanceImport from './attendance-import';
 import AttendanceReport from './attendance-report';
 import DailyWork from './daily-work';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useState} from 'react';
 import AttendanceSupplement from './attendance-supplement';
-import AttendanceMobileHome from './attendance-mobile-home';
 import {evidencePayload} from './attendance-evidence';
 import {currentClockLocation} from '../lib/browser-location';
 import {monthMinutes} from '../lib/attendance';
@@ -32,12 +31,10 @@ export default function Attendance(){
  const [kind,setKind]=useState<'regular'|'other'>('regular'),[workLabel,setWorkLabel]=useState(''),[workReason,setWorkReason]=useState('');
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[editing,setEditing]=useState<any>(null),[preview,setPreview]=useState<any[]|null>(null);
  const [mobile,setMobile]=useState(false);
- const mobileCameraOpened=useRef(false);
  useEffect(()=>{const query=window.matchMedia('(max-width: 700px)');const update=()=>setMobile(query.matches);update();query.addEventListener('change',update);return()=>query.removeEventListener('change',update)},[]);
  useEffect(()=>{if(data?.activeShift){setBreakHours(data.activeShift.breakMinutes/60);setKind(data.activeShift.kind==='other'?'other':'regular');setWorkLabel(data.activeShift.workLabel||'');setWorkReason(data.activeShift.reason||'')}},[data?.activeShift?.id]);
  async function load(){setData(await api('?period='+period))}
  useEffect(()=>{setData(null);setPreview(null);api('?period='+period).then(setData).catch(e=>setMessage(e.message))},[period]);
- useEffect(()=>{if(mobile&&data&&!mobileCameraOpened.current){mobileCameraOpened.current=true;setClockAction(data.activeShift?'out':'in')}},[mobile,data]);
  async function run(action:()=>Promise<void>){setBusy(true);setMessage('');try{await action();setPreview(null)}catch(e:any){setMessage(e.message)}finally{try{await load()}catch{}setBusy(false)}}
  useEffect(()=>{const self=data?.employees.find((employee:any)=>employee.userId===data.currentUserId);if(self){setCode(self.code);setName(self.name)}},[data?.currentUserId]);
  const employee=(id:string)=>data?.employees.find((e:any)=>e.userId===id);
@@ -52,12 +49,9 @@ export default function Attendance(){
    setMessage('Đã ghi nhận '+(clockAction==='in'?'giờ vào':'giờ ra')+' cùng ảnh và vị trí hiện tại.');
   });
  };
- if(mobile){
-  if(clockAction)return <AttendanceCamera action={clockAction} busy={busy||photoPreparing} error={message} onClose={()=>{if(!busy)setClockAction(null)}} onCapture={(file,location)=>void captureAndClock(file,location)}/>;
-  return <AttendanceMobileHome activeShift={data?.activeShift} departmentName={data?.departmentName} onOpenCamera={()=>{setMessage('');setClockAction(data?.activeShift?'out':'in')}}/>;
- }
+ if(mobile&&clockAction)return <AttendanceCamera action={clockAction} busy={busy||photoPreparing} error={message} onClose={()=>{if(!busy)setClockAction(null)}} onCapture={(file,location)=>void captureAndClock(file,location)}/>;
  return <section className="attendance-page">
- <AttendanceOverview period={period} onPeriodChange={setPeriod} data={data} busy={busy} totalHours={(data?.rows||[]).reduce((sum:number,row:any)=>sum+hours(row),0)} openCount={(data?.rows||[]).filter((row:any)=>!row.end).length} rowCount={(data?.rows||[]).length} message={message} onClockIn={()=>{setMessage('');setFiles([]);setClockAction('in')}} onClockOut={()=>{setMessage('');setFiles([]);setClockAction('out')}} supplement={data?.admin?<AttendanceSupplement employees={data.employees} busy={busy} onSave={async body=>{setBusy(true);try{await api('/supplement',body);await load();setMessage('Đã lưu chấm công bổ sung.')}finally{setBusy(false)}}}/>:null}/>
+ <AttendanceOverview period={period} onPeriodChange={setPeriod} data={data} busy={busy} totalHours={(data?.rows||[]).reduce((sum:number,row:any)=>sum+hours(row),0)} openCount={(data?.rows||[]).filter((row:any)=>!row.end).length} rowCount={(data?.rows||[]).length} message={message} onClockIn={()=>{setMessage('');setFiles([]);setClockAction('in')}} onClockOut={()=>{setMessage('');setFiles([]);setClockAction('out')}} supplement={data?.admin?<AttendanceSupplement onEditExisting={row=>{setMessage('');setEditing({...row,start:inputTime(row.start),end:row.end?inputTime(row.end):'',reason:''})}} employees={data.employees} busy={busy} onSave={async body=>{setBusy(true);try{await api('/supplement',body);const savedPeriod=(body as {day:string}).day.slice(0,7);if(savedPeriod!==period)setPeriod(savedPeriod);else await load().catch(()=>{});setMessage('Đã lưu chấm công bổ sung.')}finally{setBusy(false)}}}/>:null}/>
  {clockAction&&!mobile&&<AttendanceClockDialog action={clockAction} busy={busy} photoPreparing={photoPreparing} onClose={()=>setClockAction(null)} onPreparingChange={setPhotoPreparing} message={message} employees={data?.employees||[]} currentUserId={data?.currentUserId||''} code={code} name={name} onEmployeeChange={employee=>{setCode(employee?.code||'');setName(employee?.name||'')}} kind={kind} onKindChange={value=>{setKind(value);if(value==='other')setBreakHours(0)}} workLabel={workLabel} onWorkLabelChange={setWorkLabel} workReason={workReason} onWorkReasonChange={setWorkReason} breakHours={breakHours} onBreakChange={setBreakHours} files={files} onFilesChange={setFiles} fileRevision={fileRevision} onSubmit={()=>{const action=clockAction;void run(async()=>{setMessage('Đang lấy vị trí và chuẩn bị ảnh…');const photo=await evidencePayload(files[0]);const location=await currentClockLocation();await api('/clock',{code,name,action,kind,workLabel,workReason,breakMinutes:Math.round(breakHours*60),photo,location});setClockAction(null);setFiles([]);setFileRevision(value=>value+1);if(action==='out'){setWorkLabel('');setWorkReason('');if(kind==='other')setBreakHours(0)}setMessage('Đã ghi nhận '+(action==='in'?'giờ vào':'giờ ra')+' cùng ảnh và vị trí hiện tại.')})}}/>}
  <DailyWork period={period}/>
  {!data?<p>Đang tải…</p>:<>
