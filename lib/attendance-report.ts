@@ -28,7 +28,7 @@ export function buildAttendanceReport(period:string,people:ReportPerson[],entrie
     });
     const positions=['in','out'].flatMap(action=>{const point=entry.locations?.[action];return point?[`Vị trí ${action==='in'?'vào':'ra'}: ${Number(point.latitude).toFixed(6)}, ${Number(point.longitude).toFixed(6)} (sai số ±${Math.round(point.accuracy)} m)`]:[]});
     const bounds=entry.end?attendanceBounds(entry.start,entry.end):null;
-    const rounding=bounds&&(bounds.start!==Date.parse(entry.start)||bounds.end!==Date.parse(entry.end))?'Giờ tính công sau làm tròn 10 phút: '+time(new Date(bounds.start).toISOString())+' → '+time(new Date(bounds.end).toISOString()):'';
+    const rounding=bounds&&(bounds.start!==Date.parse(entry.start)||bounds.end!==Date.parse(entry.end))?'Giờ tính công (vào ±10 phút; ra về mốc :00/:30 gần nhất): '+time(new Date(bounds.start).toISOString())+' → '+time(new Date(bounds.end).toISOString()):'';
     const pricing=entry.payBasis?'Đơn giá buổi: '+Number(entry.payRate).toLocaleString('vi-VN')+(entry.payBasis==='hour'?' đ/giờ':' đ/buổi')+'; '+(entry.payNote||''):'';
     const notes=[entry.expectedEnd?'Giờ ra dự kiến: '+time(entry.expectedEnd):'',entry.lateReason?'Lý do ra muộn: '+entry.lateReason:'',entry.reviewNote?'Ý kiến duyệt: '+entry.reviewNote:'',pricing,rounding,entry.kind==='other'?'Chấm công khác / ngoài giờ: '+(entry.workLabel||'Công việc khác'):'',entry.supplemented?'Chấm công bổ sung':'',entry.day<day?'Ca chuyển từ ngày '+entry.day:'',entry.reason?'Lý do hiện tại: '+entry.reason:'',...history,...positions,entryIndex===0?jobNotes:''].filter(Boolean).join('\n');
     let minutes=0;if(entry.end&&payableIds.has(entry.id))minutes=monthMinutes(entry.day,entry.start,entry.end,period,entry.breakMinutes||0);

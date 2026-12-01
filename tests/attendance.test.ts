@@ -38,11 +38,11 @@ test('a sub-minute shift produces zero payable minutes',()=>{
  assert.equal(monthMinutes('2026-11-01',start,end,'2026-11',0),0);
 });
 
-test('attendance rounds ten-minute windows inclusively around half-hour marks',()=>{
+test('attendance rounds checkin within ten minutes and checkout to the nearest half-hour',()=>{
  const d=(time:string)=>`2026-11-01T${time}+07:00`;
  assert.equal(payableShiftMinutes(d('08:10:00'),d('11:20:00')),210);
  assert.equal(payableShiftMinutes(d('08:01:00'),d('16:50:00'),60),480);
- assert.equal(payableShiftMinutes(d('08:10:01'),d('11:19:59')),189);
+ assert.equal(payableShiftMinutes(d('08:10:01'),d('11:19:59')),199);
  assert.equal(payableShiftMinutes(d('08:40:00'),d('09:50:00')),90);
  assert.equal(netShiftMinutes(d('08:10:00'),d('11:20:00')),190);
  assert.equal(attendanceBounds(d('08:10:00'),d('11:20:00')).start,Date.parse(d('08:00:00')));
@@ -106,4 +106,29 @@ test('pending day earns neither hourly nor fixed session wages',async()=>{
  const late={...shift,id:'pm',start:'2026-11-30T13:00:00+07:00',end:'2026-11-30T18:00:00+07:00',approvalStatus:'pending'};
  assert.equal(attendanceShiftPay([shift,late],'2026-11',32000).total,0);
  assert.equal(attendanceShiftPay([shift,{...late,approvalStatus:'approved'}],'2026-11',32000).total,1000000);
+});
+
+test('checkin rounds in both directions only within inclusive ten-minute windows',()=>{
+ const d=(time:string)=>`2026-11-01T${time}+07:00`;
+ for(const [raw,credited] of [['07:50:00','08:00:00'],['08:10:00','08:00:00'],['08:20:00','08:30:00'],['08:40:00','08:30:00'],['08:10:01','08:10:01'],['08:19:59','08:19:59']]){
+  assert.equal(attendanceBounds(d(raw),d('17:00:00')).start,Date.parse(d(credited)));
+ }
+});
+test('checkout uses nearest half-hour with exact quarter-hour ties to the previous mark',()=>{
+ const d=(time:string)=>`2026-11-01T${time}+07:00`;
+ for(const [raw,credited] of [['17:15:00','17:00:00'],['17:15:01','17:30:00'],['17:20:00','17:30:00'],['17:45:00','17:30:00'],['17:45:01','18:00:00']]){
+  assert.equal(attendanceBounds(d('08:00:00'),d(raw)).end,Date.parse(d(credited)));
+ }
+});
+test('rounding short shifts and lunch deductions never creates negative paid hours',()=>{
+ const d=(time:string)=>`2026-11-01T${time}+07:00`;
+ assert.equal(payableShiftMinutes(d('08:14:00'),d('08:15:00')),0);
+ assert.equal(monthMinutes('2026-11-01',d('08:14:00'),d('08:15:00'),'2026-11'),0);
+ assert.equal(payableShiftMinutes(d('08:20:00'),d('08:45:00'),20),0);
+});
+test('new rounding conserves paid minutes across month boundaries with lunch',()=>{
+ const start='2026-11-30T23:50:00+07:00',end='2026-12-01T00:45:00+07:00';
+ assert.equal(payableShiftMinutes(start,end,15),15);
+ assert.equal(monthMinutes('2026-11-30',start,end,'2026-11',15),0);
+ assert.equal(monthMinutes('2026-11-30',start,end,'2026-12',15),15);
 });

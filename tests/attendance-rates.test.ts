@@ -35,3 +35,11 @@ test('rate edits require a reason and bounded whole-dong amounts',()=>{
  assert.throws(()=>shiftRateInput({payBasis:'anything',payRate:100000,payNote:'Test'}));
  assert.equal(shiftRateInput({payBasis:'session',payRate:100000,payNote:'Trọn buổi'}).payBasis,'session');
 });
+
+test('historical shifts use the current rounding policy without altering raw evidence timestamps',()=>{
+ const row=shift('old','2026-11-01','07:50','17:15',{breakMinutes:60});
+ const originalStart=row.start,originalEnd=row.end;
+ const pay=attendanceShiftPay([row],'2026-11',32000);
+ assert.equal(pay.minutes,480);assert.equal(pay.total,256000);
+ assert.equal(row.start,originalStart);assert.equal(row.end,originalEnd);
+});

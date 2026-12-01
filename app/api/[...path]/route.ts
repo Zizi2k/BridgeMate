@@ -648,6 +648,7 @@ async function handle(req:Request){
   const year=url.searchParams.get('year'),period=year||url.searchParams.get('period')||localDay().slice(0,7);check(year?validReportYear(year):payPeriodPattern.test(period));
   const asOf=year?year+'-12':period;
   const departmentId=ownerAdmin?(url.searchParams.get('departmentId')||''):currentDepartment.departmentId;
+  await closeAttendanceMonths(departmentId||undefined,undefined,true);
   const memberships=await db.select({userId:accountDepartments.userId,departmentId:accountDepartments.departmentId,departmentName:departments.name}).from(accountDepartments).innerJoin(departments,eq(departments.id,accountDepartments.departmentId)).where(and(eq(accountDepartments.status,'approved'),!ownerAdmin?eq(accountDepartments.departmentId,departmentId):undefined));
   const departmentNames=await db.select().from(departments);
   const ids=memberships.map(row=>row.userId);
@@ -769,11 +770,11 @@ async function handle(req:Request){
   throw new ApiError('NOT_FOUND',404);
  }
  if(path[0]==='my-payslips'&&path.length===1&&method==='POST'){
-  await closeAttendanceMonths();
   check(!user.demo,'FORBIDDEN',403);
   const period=typeof body.period==='string'?body.period:'';
   check(payPeriodPattern.test(period),'VALIDATION');
   check(assignment&&employeeCodePattern.test(assignment.code),'EMPLOYEE_NOT_ASSIGNED',403);
+  await closeAttendanceMonths(undefined,user.id,true);
   const rows=await db.select({id:payrollEntries.id,scopeId:payrollEntries.scopeId,data:payrollEntries.data})
    .from(payrollEntries).where(and(
     like(payrollEntries.scopeId,'team:%'),

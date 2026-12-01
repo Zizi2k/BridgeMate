@@ -9,18 +9,23 @@ export function netShiftMinutes(start:string,end:string,breakMinutes=0){
  if(!Number.isInteger(breakMinutes)||breakMinutes<0||breakMinutes>total)throw Error('INVALID_BREAK');
  return total-breakMinutes;
 }
+export const ATTENDANCE_ROUNDING_VERSION='checkin-10-checkout-nearest-30-v2';
 // Attendance credit only: raw clock timestamps remain unchanged for evidence/audit.
 export function attendanceBounds(start:string,end:string){
  shiftMinutes(start,end);
  const minute=60000,halfHour=30*minute;
  const from=Date.parse(start),to=Date.parse(end);
- const floor=Math.floor(from/halfHour)*halfHour,ceil=Math.ceil(to/halfHour)*halfHour;
- return {start:from-floor<=10*minute?floor:from,end:ceil-to<=10*minute?ceil:to};
+ const floor=Math.floor(from/halfHour)*halfHour,ceil=Math.ceil(from/halfHour)*halfHour;
+ const roundedStart=from-floor<=10*minute?floor:ceil-from<=10*minute?ceil:from;
+ const endFloor=Math.floor(to/halfHour)*halfHour;
+ const roundedEnd=to-endFloor<=15*minute?endFloor:endFloor+halfHour;
+ // A short shift or deducted break must never become negative after rounding.
+ return {start:roundedStart,end:Math.max(roundedStart,roundedEnd)};
 }
 export function payableShiftMinutes(start:string,end:string,breakMinutes=0){
  netShiftMinutes(start,end,breakMinutes);
  const bounds=attendanceBounds(start,end);
- return Math.floor((bounds.end-bounds.start)/60000)-breakMinutes;
+ return Math.max(0,Math.floor((bounds.end-bounds.start)/60000)-breakMinutes);
 }
 export function monthMinutes(day:string,start:string,end:string,period:string,breakMinutes=0){
  const bounds=attendanceBounds(start,end);
