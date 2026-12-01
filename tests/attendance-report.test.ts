@@ -46,3 +46,12 @@ test('bulk XLSX and PDF archives contain a separate report per selected employee
   for(const name of names){const bytes=await zip.file(name)!.async('uint8array');if(format==='pdf')assert.equal((await PDFDocument.load(bytes)).getPageCount(),1);else{const book=await JSZip.loadAsync(bytes);const sheet=await book.file('xl/worksheets/sheet2.xml')!.async('string');assert.doesNotMatch(sheet,/Chưa có chấm công|Chưa đến ngày/);assert.ok(sheet.includes(name.includes('NV01')?'Nhân viên A':'Nhân viên B'));assert.ok(!sheet.includes(name.includes('NV01')?'Nhân viên B':'Nhân viên A'))}}
  }
 });
+
+test('attendance report keeps evidence times but excludes pending day hours',()=>{
+ const person={id:'a',code:'A',name:'An',departmentId:'d',departmentName:'Ban'};
+ const shifts=[{id:'am',userId:'a',day:'2026-11-30',start:'2026-11-30T08:00:00+07:00',end:'2026-11-30T12:00:00+07:00',approvalStatus:'approved'},{id:'pm',userId:'a',day:'2026-11-30',start:'2026-11-30T13:00:00+07:00',end:'2026-11-30T18:00:00+07:00',expectedEnd:'2026-11-30T17:00:00+07:00',approvalStatus:'pending',lateReason:'Bàn giao'}];
+ const report=buildAttendanceReport('2026-11',[person],shifts);
+ assert.equal(report.people[0].minutes,0);
+ assert.ok(report.people[0].days.every(day=>day.start&&day.end&&day.status==='Ngày công chờ duyệt'));
+ assert.match(report.people[0].days[1].notes,/Bàn giao/);
+});

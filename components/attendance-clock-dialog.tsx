@@ -12,6 +12,7 @@ import styles from './attendance-clock-dialog.module.scss';
 
 type Props = {
   action: 'in' | 'out';
+  expectedEnd:string; onExpectedEndChange:(value:string)=>void; lateReason:string; onLateReasonChange:(value:string)=>void; late:boolean; cameraMode?:boolean;
   busy: boolean;
   photoPreparing: boolean;
   onClose: () => void;
@@ -61,8 +62,12 @@ export default function AttendanceClockDialog(props: Props) {
       </div>
       <p className={styles.note}>Chấm công trực tiếp cho tài khoản của bạn. Quản lý dùng tính năng chấm công bổ sung để ghi nhận cho nhân viên.</p>
 
-      <div className={styles.upload}><AttendancePhotoPicker key={props.fileRevision} files={props.files} onChange={props.onFilesChange} disabled={props.busy} onPreparingChange={props.onPreparingChange} label="Ảnh minh chứng (bắt buộc)" /></div>
-      <div className={styles.footer}><Button variant="outline" type="button" disabled={props.busy} onClick={props.onClose}>Hủy</Button><Button variant="primary" type="submit" disabled={props.busy || props.photoPreparing || !props.name.trim() || !props.code.trim() || !props.files.length || props.kind === 'other' && (!props.workLabel.trim() || !props.workReason.trim())}>{props.busy ? 'Đang ghi nhận…' : title}</Button></div>
+      {props.action==='in'?<label className={styles.field}>Giờ ra dự kiến<Input type="datetime-local" required value={props.expectedEnd} onChange={event=>props.onExpectedEndChange(event.target.value)} disabled={props.busy}/></label>:<>
+       <p className={styles.note}>Giờ ra dự kiến: {props.expectedEnd?new Date(props.expectedEnd+':00+07:00').toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'}):'Ca cũ chưa có giờ dự kiến'}. Ra muộn trên 15 phút phải chờ duyệt trước khi tính công.</p>
+       <label className={styles.field}>Lý do ra muộn {props.late?'(bắt buộc)':'(nếu có)'}<textarea required={props.late} maxLength={1000} value={props.lateReason} onChange={event=>props.onLateReasonChange(event.target.value)} disabled={props.busy}/></label>
+      </>}
+      {!props.cameraMode&&<div className={styles.upload}><AttendancePhotoPicker key={props.fileRevision} files={props.files} onChange={props.onFilesChange} disabled={props.busy} onPreparingChange={props.onPreparingChange} label="Ảnh minh chứng (bắt buộc)" /></div>}
+      <div className={styles.footer}><Button variant="outline" type="button" disabled={props.busy} onClick={props.onClose}>Hủy</Button><Button variant="primary" type="submit" disabled={props.busy || props.photoPreparing || !props.name.trim() || !props.code.trim() || !props.cameraMode&&!props.files.length || props.kind === 'other' && (!props.workLabel.trim() || !props.workReason.trim())}>{props.busy ? 'Đang ghi nhận…' : props.cameraMode?'Tiếp tục chụp ảnh':title}</Button></div>
       {props.message && <p className={styles.feedback} role="alert">{props.message}</p>}
     </form>
   </AttendanceDialog>;

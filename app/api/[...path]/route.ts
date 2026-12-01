@@ -26,6 +26,7 @@ import {canManageDepartment,searchEmployee} from '../../../lib/department-policy
 import {MAX_EVIDENCE_BYTES,imageFilenameAllowed,evidenceExpiry,evidencePreviewMime,canUploadEvidence,canReplaceEvidence,canRequestEvidenceChange} from '../../../lib/attendance-evidence';
 import {purgeAttendancePhotos} from '../../../lib/attendance-photo-cleanup';
 import {localDay,shiftMinutes,netShiftMinutes,monthMinutes,findOpenAttendance} from '../../../lib/attendance';
+import {expectedCheckout,checkoutApproval,checkoutLate,payableAttendance} from '../../../lib/attendance-approval';
 import {attendancePayroll,closeAttendanceMonths} from '../../../lib/attendance-payroll';
 import {aptisPhotoKey,aptisPhotoSlots} from '../../../lib/aptis-photos';
 import aptisVocabulary from '../../../lib/data/aptis-vocabulary.json';
@@ -547,7 +548,7 @@ async function handle(req:Request){
     await tx.select().from(employeeAssignments).where(eq(employeeAssignments.userId,employeeId)).for('update');
     const [existingRequest]=await tx.select().from(payrollEntries).where(eq(payrollEntries.id,id));if(existingRequest){check(existingRequest.scopeId==='team:daily-work'&&(existingRequest.data as any).requestHash===requestHash,'CONFLICT',409);return}
     if(detail.kind==='replace'){
-     const shifts=await tx.select().from(attendanceEntries).where(and(eq(attendanceEntries.userId,employeeId),eq(attendanceEntries.day,detail.day))).for('update');const completed=shifts.filter(shift=>shift.end&&!shift.payBasis);check(completed.length,'COMPLETED_SHIFT_REQUIRED');
+     const shifts=await tx.select().from(attendanceEntries).where(and(eq(attendanceEntries.userId,employeeId),eq(attendanceEntries.day,detail.day))).for('update');const completed=payableAttendance(shifts).filter(shift=>shift.end&&!shift.payBasis);check(completed.length,'COMPLETED_SHIFT_REQUIRED');
      const rows=await tx.select().from(payrollEntries).where(eq(payrollEntries.scopeId,'team:daily-work'));
      const existing=rows.flatMap(row=>{const d=row.data as any;return d.recipientId===employeeId&&d.workDate===detail.day&&d.workDetails?.[0]?.kind==='replace'?[d.workDetails[0].minutes]:[]});
      check(replacementFits(detail.minutes,existing,completed.reduce((sum,shift)=>sum+monthMinutes(shift.day,shift.start,shift.end!,period,shift.breakMinutes),0)),'WORK_EXCEEDS_SHIFT');
@@ -917,19 +918,43 @@ async function handle(req:Request){
     if(body.action==='in'){
      check(!opened&&(type.kind==='other'||!regularAttendanceExists(rows,localDay())),'ALREADY_CLOCKED',409);
      check(!overlapsAttendance(time,new Date(Date.parse(time)+1).toISOString(),rows),'ATTENDANCE_OVERLAP',409);
-     await tx.insert(attendanceEntries).values({id:entryId,userId:user.id,day,regularDay:type.kind==='regular'?day:null,...type,start:time,breakMinutes,locations:{in:location},reason:workReason,updatedBy:user.id,updatedAt:time});
+     let expectedEnd:string;try{expectedEnd=expectedCheckout(body.expectedEnd,time)}catch(error){throw new ApiError(error instanceof Error?error.message:'INVALID_EXPECTED_END')}
+     await tx.insert(attendanceEntries).values({id:entryId,expectedEnd,userId:user.id,day,regularDay:type.kind==='regular'?day:null,...type,start:time,breakMinutes,locations:{in:location},reason:workReason,updatedBy:user.id,updatedAt:time});
     }else{
      check(opened,'NO_OPEN_SHIFT',409);check(opened.kind===type.kind,'ACTIVE_SHIFT_KIND',409);check(!overlapsAttendance(opened.start,time,rows.filter(row=>row.id!==opened.id)),'ATTENDANCE_OVERLAP',409);try{shiftMinutes(opened.start,time)}catch{throw new ApiError('INVALID_SHIFT')}
      check(breakMinutes<=shiftMinutes(opened.start,time),'INVALID_BREAK');
-     await tx.update(attendanceEntries).set({end:time,breakMinutes,locations:{...opened.locations as object,out:location},updatedBy:user.id,updatedAt:time}).where(eq(attendanceEntries.id,opened.id));
+     let approval:ReturnType<typeof checkoutApproval>;try{approval=checkoutApproval(opened.expectedEnd,time,body.lateReason)}catch(error){throw new ApiError(error instanceof Error?error.message:'LATE_REASON_REQUIRED')}
+     await tx.update(attendanceEntries).set({...approval,end:time,breakMinutes,locations:{...opened.locations as object,out:location},updatedBy:user.id,updatedAt:time}).where(eq(attendanceEntries.id,opened.id));
     }
     await tx.insert(attendancePhotos).values({id:uid(),entryId,...photo,clockAction:body.action,createdAt:time,expiresAt:evidenceExpiry(time)});
     const [department]=currentDepartment?.departmentId?await tx.select({name:departments.name}).from(departments).where(eq(departments.id,currentDepartment.departmentId)):[];
     await queueAttendanceMail(tx,entryId,currentDepartment?.departmentId||'',{name:assignment.name,code:assignment.code,department:department?.name||'',action:body.action,start:opened?.start||time,end:body.action==='out'?time:null,breakMinutes,replyTo:user.email});
-    return {id:entryId};
+    return {id:entryId,approvalStatus:body.action==='out'&&checkoutLate(opened?.expectedEnd,time)?'pending':'approved',periods:[...new Set([(opened?.day||day).slice(0,7),day.slice(0,7)])]};
    });
-   after(async()=>{try{await flushAttendanceMail()}catch{console.error("ATTENDANCE_MAIL_DISPATCH_FAILED")}});
+   after(async()=>{if(body.action==='out'){for(const period of result.periods){try{await attendancePayroll(period,true,false,undefined,user.id,true)}catch{console.error('ATTENDANCE_PAYROLL_SYNC_FAILED')}}}try{await flushAttendanceMail()}catch{console.error("ATTENDANCE_MAIL_DISPATCH_FAILED")}});
    return ok(result);
+  }
+  if(path[1]&&path[2]==='review'&&path.length===3&&method==='POST'){
+   check(ownerAdmin||departmentManager,'FORBIDDEN',403);
+   const decision=body.decision;check(['approve','reject','adjust'].includes(decision));
+   const note=str(body.note,1000);
+   const affected=await db.transaction(async tx=>{
+    const [target]=await tx.select({userId:attendanceEntries.userId}).from(attendanceEntries).where(eq(attendanceEntries.id,path[1]));check(target,'NOT_FOUND',404);check(await managesEmployee(target.userId),'FORBIDDEN',403);
+    await tx.select().from(employeeAssignments).where(eq(employeeAssignments.userId,target.userId)).for('update');
+    const [row]=await tx.select().from(attendanceEntries).where(eq(attendanceEntries.id,path[1])).for('update');check(row,'NOT_FOUND',404);
+    check(decision==='adjust'||row.end,'NO_COMPLETED_SHIFT',409);
+    let expectedEnd=row.expectedEnd;
+    if(body.expectedEnd!==undefined){try{expectedEnd=expectedCheckout(body.expectedEnd,row.start)}catch(error){throw new ApiError(error instanceof Error?error.message:'INVALID_EXPECTED_END')}}
+    let approvalStatus=decision==='approve'?'approved':decision==='reject'?'rejected':row.approvalStatus;
+    let lateReason=row.lateReason;
+    if(decision==='adjust'&&row.end){try{const approval=checkoutApproval(expectedEnd,row.end,body.lateReason||row.lateReason||note);approvalStatus=approval.approvalStatus;lateReason=approval.lateReason}catch(error){throw new ApiError(error instanceof Error?error.message:'LATE_REASON_REQUIRED')}}
+    const updatedAt=now(),data={expectedEnd,approvalStatus,lateReason,reviewNote:note,reviewedBy:user.id,reviewedAt:updatedAt,updatedBy:user.id,updatedAt};
+    await tx.update(attendanceEntries).set(data).where(eq(attendanceEntries.id,row.id));
+    await tx.insert(attendanceAudit).values({id:uid(),entryId:row.id,actorId:user.id,data:{action:'attendance-review',decision,before:row,after:data,reason:note},createdAt:updatedAt});
+    return {userId:row.userId,periods:[...new Set([row.day.slice(0,7),localDay(new Date(row.end||row.start)).slice(0,7)])]};
+   });
+   for(const period of affected.periods)await attendancePayroll(period,true,false,undefined,affected.userId,true);
+   return ok({saved:true});
   }
   if(path[1]&&path[2]==='photos'){
    await purgeAttendancePhotos();
@@ -990,7 +1015,7 @@ async function handle(req:Request){
     const shifts=await tx.select().from(attendanceEntries).where(and(eq(attendanceEntries.userId,row.userId),eq(attendanceEntries.day,row.day))).for('update');
     const jobs=await tx.select().from(payrollEntries).where(and(eq(payrollEntries.scopeId,'team:daily-work'),sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.recipientId')) = ${row.userId}`,sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.workDate')) = ${row.day}`)).for('update');
     const required=jobs.reduce((sum,item)=>{const d=item.data as any;return sum+(d.workDetails?.[0]?.kind==='replace'?Number(d.workDetails[0].minutes):0)},0);
-    const available=shifts.filter(shift=>shift.end&&!(shift.id===row.id?pricing.payBasis:shift.payBasis)).reduce((sum,shift)=>sum+monthMinutes(shift.day,shift.start,shift.end!,row.day.slice(0,7),shift.breakMinutes),0);
+    const available=payableAttendance(shifts).filter(shift=>shift.end&&!(shift.id===row.id?pricing.payBasis:shift.payBasis)).reduce((sum,shift)=>sum+monthMinutes(shift.day,shift.start,shift.end!,row.day.slice(0,7),shift.breakMinutes),0);
     check(required<=available,'SHIFT_RATE_CONFLICT',409);
     const updatedAt=now();await tx.update(attendanceEntries).set({...pricing,updatedBy:user.id,updatedAt}).where(eq(attendanceEntries.id,row.id));
     await tx.insert(attendanceAudit).values({id:uid(),entryId:row.id,actorId:user.id,data:{action:'attendance-rate',before:{payBasis:row.payBasis,payRate:row.payRate,payNote:row.payNote},after:pricing},createdAt:updatedAt});
@@ -1013,12 +1038,15 @@ async function handle(req:Request){
     const breakMinutes=body.breakMinutes??row.breakMinutes;
     try{netShiftMinutes(start,end,breakMinutes)}catch{throw new ApiError('INVALID_BREAK')}
     const otherShifts=await tx.select().from(attendanceEntries).where(eq(attendanceEntries.userId,row.userId)).for('update');check(!overlapsAttendance(start,end,otherShifts.filter(shift=>shift.id!==row.id)),'ATTENDANCE_OVERLAP',409);
-    const data={start:new Date(start).toISOString(),end:new Date(end).toISOString(),breakMinutes,reason,...row.kind==='other'?{workLabel:str(body.workLabel??row.workLabel,180)}:{},editable:0,updatedBy:user.id,updatedAt:now()};
+    let expectedEnd=row.expectedEnd;if(body.expectedEnd!==undefined){check(await managesEmployee(row.userId),'FORBIDDEN',403);try{expectedEnd=expectedCheckout(body.expectedEnd,start)}catch(error){throw new ApiError(error instanceof Error?error.message:'INVALID_EXPECTED_END')}}
+    let approval:ReturnType<typeof checkoutApproval>;try{approval=checkoutApproval(expectedEnd,end,body.lateReason||row.lateReason||reason)}catch(error){throw new ApiError(error instanceof Error?error.message:'LATE_REASON_REQUIRED')}
+    const data={...approval,expectedEnd,reviewedBy:null,reviewedAt:null,reviewNote:null,start:new Date(start).toISOString(),end:new Date(end).toISOString(),breakMinutes,reason,...row.kind==='other'?{workLabel:str(body.workLabel??row.workLabel,180)}:{},editable:0,updatedBy:user.id,updatedAt:now()};
     await tx.insert(attendanceAudit).values({id:uid(),entryId:row.id,actorId:user.id,data:{before:row,after:data},createdAt:now()});
     const custom=await tx.select().from(payrollEntries).where(and(eq(payrollEntries.scopeId,'team:daily-work'),sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.recipientId')) = ${row.userId}`,sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.workDate')) = ${row.day}`)).for('update');
     const replacements=custom.flatMap(item=>{const d=item.data as any;return d.recipientId===row.userId&&d.workDate===row.day&&d.workDetails?.[0]?.kind==='replace'?[d.workDetails[0].minutes as number]:[]});
     if(replacements.length)check(replacements.reduce((a,b)=>a+b,0)<=(row.payBasis?0:monthMinutes(row.day,start,end,row.day.slice(0,7),breakMinutes))+otherShifts.filter(shift=>shift.id!==row.id&&shift.day===row.day&&shift.end&&!shift.payBasis).reduce((sum,shift)=>sum+monthMinutes(shift.day,shift.start,shift.end!,row.day.slice(0,7),shift.breakMinutes),0),'WORK_EXCEEDS_SHIFT');
     await tx.update(attendanceEntries).set(data).where(eq(attendanceEntries.id,row.id));
+    after(async()=>{for(const period of [...new Set([row.day.slice(0,7),localDay(new Date(row.end||end)).slice(0,7),localDay(new Date(end)).slice(0,7)])]){try{await attendancePayroll(period,true,false,undefined,row.userId,true)}catch{console.error('ATTENDANCE_PAYROLL_SYNC_FAILED')}}});
    }
    return ok(null);
   });

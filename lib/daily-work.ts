@@ -13,3 +13,8 @@ export function priceReplacements(items:WorkDetail[],baseRate:number){
  let previous=0;
  return items.map(item=>{if(item.kind!=='replace')return {...item};const end=previous+item.minutes;const deduction=Math.round(baseRate*end/60)-Math.round(baseRate*previous/60);previous=end;return {...item,amount:item.earned-deduction}});
 }
+
+export function priceApprovedReplacements(items:WorkDetail[],baseRate:number,blockedDays:Set<string>){
+ const payable=priceReplacements(items.filter(item=>item.kind!=='replace'||!blockedDays.has(item.day)),baseRate);
+ return items.map(item=>payable.find(row=>row.id===item.id)||{...item,amount:0});
+}

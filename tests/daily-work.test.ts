@@ -36,3 +36,12 @@ test('XLSX and PDF exports include detailed work entries',async()=>{
  const sheets=await Promise.all(Object.values(zip.files).filter(file=>/^xl\/worksheets\/sheet\d+.xml$/.test(file.name)).map(file=>file.async('string')));assert.ok(sheets.join('').includes('Thi công tại công trình A'));
  const pdf=await payrollPdf(grouped,'slips','2026-08');assert.ok(pdf.length>1000);
 });
+
+test('pending approval holds replacement payment without destroying its future earned amount',async()=>{
+ const {priceApprovedReplacements}=await import('../lib/daily-work.ts');
+ const item={id:'work',day:'2026-11-30',title:'Việc riêng',note:'Ghi chú',kind:'replace' as const,basis:'hour' as const,minutes:120,rate:50000,earned:100000,amount:36000};
+ const held=priceApprovedReplacements([item],32000,new Set(['2026-11-30']));
+ assert.equal(held[0].amount,0);assert.equal(held[0].earned,100000);
+ const approved=priceApprovedReplacements(held,32000,new Set());
+ assert.equal(approved[0].amount,36000);
+});

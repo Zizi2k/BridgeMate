@@ -73,3 +73,37 @@ test('open attendance remains active across day and month boundaries',()=>{
  assert.equal(findOpenAttendance([closed,overnight]),overnight);
  assert.equal(findOpenAttendance([closed]),undefined);
 });
+
+test('expected checkout is required, timezone-qualified, after checkin and at most 24h away',async()=>{
+ const {expectedCheckout}=await import('../lib/attendance-approval.ts');
+ const start='2026-11-30T08:00:00+07:00';
+ assert.equal(expectedCheckout('2026-11-30T17:00:00+07:00',start),'2026-11-30T10:00:00.000Z');
+ for(const value of [undefined,'bad','2026-11-30T17:00','2026-11-30T08:00:00+07:00','2026-12-01T08:01:00+07:00'])assert.throws(()=>expectedCheckout(value,start));
+ assert.equal(expectedCheckout('2026-12-01T08:00:00+07:00',start),'2026-12-01T01:00:00.000Z');
+});
+test('checkout approval uses raw timestamps with an exact 15 minute grace period',async()=>{
+ const {checkoutApproval}=await import('../lib/attendance-approval.ts');
+ const expected='2026-11-30T17:00:00+07:00';
+ assert.equal(checkoutApproval(expected,'2026-11-30T17:15:00+07:00','').approvalStatus,'approved');
+ assert.throws(()=>checkoutApproval(expected,'2026-11-30T17:15:01+07:00',' '),/LATE_REASON_REQUIRED/);
+ assert.deepEqual(checkoutApproval(expected,'2026-11-30T17:15:01+07:00',' Hoàn tất công việc '),{approvalStatus:'pending',lateReason:'Hoàn tất công việc'});
+ assert.equal(checkoutApproval(null,'2026-11-30T17:30:00+07:00','').approvalStatus,'approved');
+});
+test('overnight late checkout remains pending across month boundaries',async()=>{
+ const {checkoutApproval}=await import('../lib/attendance-approval.ts');
+ assert.equal(checkoutApproval('2026-12-01T00:00:00+07:00','2026-11-30T17:16:00Z','Hoàn tất bàn giao').approvalStatus,'pending');
+});
+test('pending and rejected shifts hold the entire employee workday, approval restores pay',async()=>{
+ const {payableAttendance}=await import('../lib/attendance-approval.ts');
+ const rows=[{id:'am',userId:'a',day:'2026-11-30',approvalStatus:'approved'},{id:'pm',userId:'a',day:'2026-11-30',approvalStatus:'pending'},{id:'other-person',userId:'b',day:'2026-11-30'},{id:'other-day',userId:'a',day:'2026-11-29'}];
+ assert.deepEqual(payableAttendance(rows).map(row=>row.id),['other-person','other-day']);
+ rows[1].approvalStatus='rejected';assert.equal(payableAttendance(rows).length,2);
+ rows[1].approvalStatus='approved';assert.equal(payableAttendance(rows).length,4);
+});
+test('pending day earns neither hourly nor fixed session wages',async()=>{
+ const {attendanceShiftPay}=await import('../lib/attendance-rates.ts');
+ const shift={id:'am',userId:'a',day:'2026-11-30',start:'2026-11-30T08:00:00+07:00',end:'2026-11-30T12:00:00+07:00',breakMinutes:0,payBasis:'session',payRate:500000,approvalStatus:'approved'};
+ const late={...shift,id:'pm',start:'2026-11-30T13:00:00+07:00',end:'2026-11-30T18:00:00+07:00',approvalStatus:'pending'};
+ assert.equal(attendanceShiftPay([shift,late],'2026-11',32000).total,0);
+ assert.equal(attendanceShiftPay([shift,{...late,approvalStatus:'approved'}],'2026-11',32000).total,1000000);
+});

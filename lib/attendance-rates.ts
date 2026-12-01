@@ -1,3 +1,4 @@
+import {payableAttendance} from './attendance-approval.ts';
 import {localDay,monthMinutes,payableShiftMinutes} from './attendance.ts';
 import type {WorkDetail} from './daily-work.ts';
 export function shiftRateInput(input:Record<string,unknown>){
@@ -7,11 +8,11 @@ export function shiftRateInput(input:Record<string,unknown>){
  if((input.payBasis!=='hour'&&input.payBasis!=='session')||typeof input.payRate!=='number'||!Number.isSafeInteger(input.payRate)||input.payRate<0||input.payRate>1e9)throw Error('INVALID_SHIFT_RATE');
  return {payBasis:input.payBasis as 'hour'|'session',payRate:input.payRate,payNote:note};
 }
-export type PricedShift={id:string;day:string;start:string;end:string|null;breakMinutes:number;payBasis?:string|null;payRate?:number|null;payNote?:string|null;workLabel?:string};
+export type PricedShift={id:string;day:string;start:string;end:string|null;breakMinutes:number;payBasis?:string|null;payRate?:number|null;payNote?:string|null;workLabel?:string;userId?:string;approvalStatus?:string|null};
 export function attendanceShiftPay(shifts:PricedShift[],period:string,baseRate:number){
  if(!Number.isSafeInteger(baseRate)||baseRate<0||baseRate>1e9)throw Error('INVALID_SHIFT_RATE');
  const details:(WorkDetail&{attendanceId:string})[]=[];let minutes=0,adjustment=0;
- for(const row of [...shifts].sort((a,b)=>a.start.localeCompare(b.start)||a.id.localeCompare(b.id))){
+ for(const row of payableAttendance(shifts).sort((a,b)=>a.start.localeCompare(b.start)||a.id.localeCompare(b.id))){
   if(!row.end)continue;
   const count=monthMinutes(row.day,row.start,row.end,period,row.breakMinutes);if(!count)continue;
   const base=Math.round((minutes+count)*baseRate/60)-Math.round(minutes*baseRate/60);minutes+=count;

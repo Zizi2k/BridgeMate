@@ -1,3 +1,4 @@
+import {payableAttendance} from './attendance-approval.ts';
 import {localDay,monthMinutes,attendanceBounds} from './attendance.ts';
 export type ReportPerson={id:string;code:string;name:string;departmentId:string;departmentName:string};
 export type ReportDay={day:string;weekday:string;start:string;end:string;breakMinutes:number;minutes:number;status:string;notes:string};
@@ -10,6 +11,7 @@ export function buildAttendanceReport(period:string,people:ReportPerson[],entrie
  const time=(value:string)=>localDay(new Date(value)).split('-').reverse().join('/')+' '+new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Ho_Chi_Minh',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(new Date(value));
  return {period,generatedAt:new Date().toISOString(),people:people.map(person=>{
   const shifts=entries.filter(entry=>entry.userId===person.id&&(entry.day.startsWith(period)||entry.end&&Date.parse(entry.start)<from&&Date.parse(entry.end)>from)).sort((a,b)=>a.start.localeCompare(b.start));
+  const payableIds=new Set(payableAttendance(shifts).map(row=>row.id));
   const days:ReportDay[]=[];
   for(let number=1;number<=count;number++){
    const day=period+'-'+String(number).padStart(2,'0');
@@ -28,9 +30,9 @@ export function buildAttendanceReport(period:string,people:ReportPerson[],entrie
     const bounds=entry.end?attendanceBounds(entry.start,entry.end):null;
     const rounding=bounds&&(bounds.start!==Date.parse(entry.start)||bounds.end!==Date.parse(entry.end))?'Giờ tính công sau làm tròn 10 phút: '+time(new Date(bounds.start).toISOString())+' → '+time(new Date(bounds.end).toISOString()):'';
     const pricing=entry.payBasis?'Đơn giá buổi: '+Number(entry.payRate).toLocaleString('vi-VN')+(entry.payBasis==='hour'?' đ/giờ':' đ/buổi')+'; '+(entry.payNote||''):'';
-    const notes=[pricing,rounding,entry.kind==='other'?'Chấm công khác / ngoài giờ: '+(entry.workLabel||'Công việc khác'):'',entry.supplemented?'Chấm công bổ sung':'',entry.day<day?'Ca chuyển từ ngày '+entry.day:'',entry.reason?'Lý do hiện tại: '+entry.reason:'',...history,...positions,entryIndex===0?jobNotes:''].filter(Boolean).join('\n');
-    let minutes=0;if(entry.end)minutes=monthMinutes(entry.day,entry.start,entry.end,period,entry.breakMinutes||0);
-    days.push({day,weekday,start:time(entry.start),end:entry.end?time(entry.end):'',breakMinutes:entry.breakMinutes||0,minutes,status:entry.end?'Đủ giờ vào/ra':'Chưa chấm ra',notes});
+    const notes=[entry.expectedEnd?'Giờ ra dự kiến: '+time(entry.expectedEnd):'',entry.lateReason?'Lý do ra muộn: '+entry.lateReason:'',entry.reviewNote?'Ý kiến duyệt: '+entry.reviewNote:'',pricing,rounding,entry.kind==='other'?'Chấm công khác / ngoài giờ: '+(entry.workLabel||'Công việc khác'):'',entry.supplemented?'Chấm công bổ sung':'',entry.day<day?'Ca chuyển từ ngày '+entry.day:'',entry.reason?'Lý do hiện tại: '+entry.reason:'',...history,...positions,entryIndex===0?jobNotes:''].filter(Boolean).join('\n');
+    let minutes=0;if(entry.end&&payableIds.has(entry.id))minutes=monthMinutes(entry.day,entry.start,entry.end,period,entry.breakMinutes||0);
+    days.push({day,weekday,start:time(entry.start),end:entry.end?time(entry.end):'',breakMinutes:entry.breakMinutes||0,minutes,status:!entry.end?'Chưa chấm ra':!payableIds.has(entry.id)?entry.approvalStatus==='rejected'?'Không duyệt':'Ngày công chờ duyệt':'Đủ giờ vào/ra',notes});
    }
   }
   return {person,days,minutes:days.reduce((sum,day)=>sum+day.minutes,0),completed:new Set(days.filter(day=>day.status==='Đủ giờ vào/ra').map(day=>day.day)).size,open:days.filter(day=>day.status==='Chưa chấm ra').length};

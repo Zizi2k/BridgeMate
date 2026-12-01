@@ -21,3 +21,5 @@
   .footer { display: grid; grid-template-columns: 1fr 1fr; }
   .footer button { min-width: 0; padding-inline: .5rem; font-size: .8rem; }
 }
+
+.field select { min-height: 2.75rem; padding: .65rem .8rem; border: 1px solid var(--border); border-radius: .7rem; background: var(--surface); color: var(--text); font: inherit; }

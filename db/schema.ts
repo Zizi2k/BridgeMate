@@ -62,6 +62,7 @@ export const attendanceEntries=mysqlTable('attendance_entries',{
  id:id().primaryKey(),userId:id('user_id').notNull().references(()=>users.id),
  day:varchar('day',{length:10}).notNull(),regularDay:varchar('regular_day',{length:10}),kind:varchar('kind',{length:12}).notNull().default('regular'),workLabel:varchar('work_label',{length:180}).notNull().default(''),start:iso('start').notNull(),end:iso('end'),locations:json('locations'),
  breakMinutes:int('break_minutes').notNull().default(0),payBasis:varchar('pay_basis',{length:12}),payRate:int('pay_rate'),payNote:text('pay_note'),
+ expectedEnd:iso('expected_end'),approvalStatus:varchar('approval_status',{length:12}).notNull().default('approved'),lateReason:text('late_reason'),reviewNote:text('review_note'),reviewedBy:id('reviewed_by'),reviewedAt:iso('reviewed_at'),
  supplemented:int('supplemented').notNull().default(0),
  editable:int('editable').notNull().default(0),reason:text('reason').notNull(),
  updatedBy:id('updated_by').notNull(),updatedAt:iso('updated_at').notNull(),

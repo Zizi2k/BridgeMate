@@ -1,0 +1,1 @@
+ALTER TABLE attendance_entries ADD COLUMN expected_end VARCHAR(32) NULL, ADD COLUMN approval_status VARCHAR(12) NOT NULL DEFAULT 'approved', ADD COLUMN late_reason TEXT NULL, ADD COLUMN review_note TEXT NULL, ADD COLUMN reviewed_by VARCHAR(36) NULL, ADD COLUMN reviewed_at VARCHAR(32) NULL;
