@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {localDay,shiftMinutes,monthMinutes,netShiftMinutes,payableShiftMinutes,attendanceBounds} from '../lib/attendance.ts';
+import {localDay,shiftMinutes,monthMinutes,netShiftMinutes,payableShiftMinutes,attendanceBounds,findOpenAttendance} from '../lib/attendance.ts';
 test('Vietnam day crosses before UTC midnight',()=>assert.equal(localDay(new Date('2026-11-30T18:00:00Z')),'2026-12-01'));
 test('counts exact minutes and rejects invalid, reversed and overlong shifts',()=>{
  assert.equal(shiftMinutes('2026-11-01T08:00:00+07:00','2026-11-01T17:30:00+07:00'),570);
@@ -65,4 +65,11 @@ test('module visibility and approval are required even for a department manager'
   assert.equal(canAccessModule(module,{...context,ownerAdmin:true,hidden:true}),true);
  }
  assert.equal(canAccessModule('payroll-team',context),true);
+});
+
+test('open attendance remains active across day and month boundaries',()=>{
+ const closed={day:'2026-12-01',end:'2026-12-01T08:00:00+07:00'};
+ const overnight={day:'2026-11-30',end:null};
+ assert.equal(findOpenAttendance([closed,overnight]),overnight);
+ assert.equal(findOpenAttendance([closed]),undefined);
 });

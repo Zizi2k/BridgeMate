@@ -6,6 +6,7 @@ if (backend && (!backend.startsWith("https://") || new URL(backend).origin !== b
 }
 
 const nextConfig: NextConfig = {
+  allowedDevOrigins: ["*.trycloudflare.com"],
   async rewrites() {
     return {
       beforeFiles: backend ? [{ source: "/api/:path*", destination: `${backend}/api/:path*` }] : [],

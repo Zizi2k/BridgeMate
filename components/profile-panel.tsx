@@ -2,6 +2,8 @@
 import AccountBankPanel from './account-bank';
 import ChangePassword from './change-password';
 import {actionFetch} from '../lib/action-feedback';
+import {AppIcon} from './ui/icon';
+import styles from './profile-modal.module.scss';
 
 import {useEffect,useRef,useState,type ChangeEvent,type FormEvent} from 'react';
 import {Camera,Check,ExternalLink,Heart,Loader2,Plus,Quote,Trash2,Upload,UserRound,X} from 'lucide-react';
@@ -30,7 +32,7 @@ async function prepareAvatar(file:File):Promise<string>{
  }finally{URL.revokeObjectURL(url);}
 }
 export default function ProfilePanel({userId,viewerId,lang,onSaved,allowPasswordChange=true}:{userId:string;viewerId:string;lang:string;allowPasswordChange?:boolean;onSaved:(profile:Profile)=>void}){
- const [profile,setProfile]=useState<Profile|null>(null),[draft,setDraft]=useState<Profile>(empty),[editing,setEditing]=useState(false),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[uploading,setUploading]=useState(false),[error,setError]=useState(''),[saved,setSaved]=useState(false),[interests,setInterests]=useState('');
+ const [profile,setProfile]=useState<Profile|null>(null),[draft,setDraft]=useState<Profile>(empty),[editing,setEditing]=useState(false),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[uploading,setUploading]=useState(false),[error,setError]=useState(''),[saved,setSaved]=useState(false),[interests,setInterests]=useState(''),[activeTab,setActiveTab]=useState<'profile'|'bank'|'security'>('profile');
  const fileInput=useRef<HTMLInputElement>(null),own=userId===viewerId;
  const t=(en:string,vi:string)=>lang==='vi'?vi:en;
  const message=(code:string)=>({PROFILE_IMAGE_INVALID:t('Choose a JPG, PNG or WebP image up to 8 MB.','Chọn ảnh JPG, PNG hoặc WebP tối đa 8 MB.'),PROFILE_LINK_INVALID:t('Use a complete HTTPS link for each social account.','Nhập liên kết HTTPS đầy đủ cho từng tài khoản mạng xã hội.'),PROFILE_INVALID:t('Check field lengths and enter at most 12 interests.','Kiểm tra độ dài thông tin và nhập tối đa 12 sở thích.'),FORBIDDEN:t('Profiles are available only to you and your teammates.','Chỉ bạn và thành viên cùng nhóm được xem hồ sơ.'),UNAUTHORIZED:t('Please sign in again.','Vui lòng đăng nhập lại.')}[code]||t('Could not load or save your profile. Please try again.','Không thể tải hoặc lưu hồ sơ. Vui lòng thử lại.'));
@@ -43,12 +45,17 @@ export default function ProfilePanel({userId,viewerId,lang,onSaved,allowPassword
  if(loading)return <div className="profile-loading" role="status"><Loader2 className="spin"/>{t('Loading profile…','Đang tải hồ sơ…')}</div>;
  if(!profile)return <p className="error" role="alert">{error}</p>;
  const shown=editing?draft:profile;
- return <div className="profile-panel">
+ return <div className={'profile-panel '+styles.panel+(editing?' '+styles.editing:'')}>
   <div className="profile-cover"><span className="eyebrow">{t('A PERSON BEHIND EVERY IDEA','MỖI Ý TƯỞNG ĐỀU CÓ MỘT CÂU CHUYỆN')}</span><span className="profile-cover-art" aria-hidden="true">✦</span></div>
   <div className="profile-heading"><div className="profile-portrait">{shown.avatar?<img src={shown.avatar} alt={shown.name}/>:<UserRound size={42}/>}</div><div><span className="eyebrow">{own?t('MY PROFILE','HỒ SƠ CỦA TÔI'):t('TEAMMATE PROFILE','HỒ SƠ THÀNH VIÊN')}</span><h2>{shown.name}</h2></div></div>
+  <nav className={styles.tabBar} role="tablist" aria-label={t('Profile sections','Các mục hồ sơ')}>
+   <button type="button" role="tab" aria-selected={activeTab==='profile'} className={activeTab==='profile'?styles.tabActive:styles.tab} onClick={()=>setActiveTab('profile')}><AppIcon name="user-round"/><span>{t('Profile','Hồ sơ')}</span></button>
+   {own&&<button type="button" role="tab" aria-selected={activeTab==='bank'} className={activeTab==='bank'?styles.tabActive:styles.tab} onClick={()=>setActiveTab('bank')}><AppIcon name="landmark"/><span>{t('Bank details','Ngân hàng')}</span></button>}
+   {own&&allowPasswordChange&&<button type="button" role="tab" aria-selected={activeTab==='security'} className={activeTab==='security'?styles.tabActive:styles.tab} onClick={()=>setActiveTab('security')}><AppIcon name="shield-check"/><span>{t('Security','Bảo mật')}</span></button>}
+  </nav>
   {saved&&<p className="profile-success" role="status"><Check size={17}/>{t('Profile published. Your teammates can see the update.','Đã đăng hồ sơ. Thành viên cùng nhóm có thể xem cập nhật.')}</p>}
   {error&&<p className="error" role="alert">{error}</p>}
-  {editing?<form className="profile-form" onSubmit={save}>
+  {activeTab==='profile'&&(editing?<form className="profile-form" onSubmit={save}>
    <div className="profile-photo-actions"><input ref={fileInput} className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" onChange={upload} aria-label={t('Upload avatar','Tải ảnh đại diện')}/><button type="button" className="btn" onClick={()=>fileInput.current?.click()} disabled={uploading||saving}>{uploading?<Loader2 size={16} className="spin"/>:<Upload size={16}/>} {t('Upload avatar','Tải ảnh đại diện')}</button>{draft.avatar&&<button type="button" className="text-button" disabled={saving} onClick={()=>setDraft(d=>({...d,avatar:''}))}><Trash2 size={14}/>{t('Remove photo','Xóa ảnh')}</button>}<small className="muted">{t('JPG, PNG, WebP · up to 8 MB · square center crop','JPG, PNG, WebP · tối đa 8 MB · cắt vuông ở giữa')}</small></div>
    <label className="field">{t('Display name','Tên hiển thị')}<input value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})} maxLength={80} required disabled={saving}/></label>
    <label className="field">{t('Personal slogan','Slogan cá nhân')}<input value={draft.slogan} onChange={e=>setDraft({...draft,slogan:e.target.value})} maxLength={180} placeholder={t('A sentence that sounds like you…','Một câu nói thể hiện chính bạn…')} disabled={saving}/><small className="muted">{draft.slogan.length}/180</small></label>
@@ -63,8 +70,8 @@ export default function ProfilePanel({userId,viewerId,lang,onSaved,allowPassword
    <section><h3><Heart size={16}/>{t('Interests','Sở thích')}</h3><div className="profile-interests">{shown.interests.length?shown.interests.map(s=><span key={s}>{s}</span>):<p className="muted">{t('No interests added yet.','Chưa thêm sở thích.')}</p>}</div></section>
    <section><h3>{t('Connect with me','Kết nối với tôi')}</h3><div className="profile-social-links">{shown.socials.length?shown.socials.map((s,i)=><a key={i} href={s.url} target="_blank" rel="noopener noreferrer"><span>{s.platform}</span><ExternalLink size={15}/></a>):<p className="muted">{t('No social links added yet.','Chưa thêm mạng xã hội.')}</p>}</div></section>
    <div className="profile-footer"><small className="muted">{t('Visible to teammates','Hiển thị với thành viên cùng nhóm')}{shown.updatedAt?' · '+new Date(shown.updatedAt).toLocaleDateString(lang==='vi'?'vi-VN':'en-GB'):''}</small>{own&&<button className="btn primary" onClick={()=>{setEditing(true);setSaved(false);setError('');}}><Camera size={16}/>{t('Edit profile','Chỉnh sửa hồ sơ')}</button>}</div>
-  </div>}
-  {own&&<section className="review-card"><h2>Thông tin ngân hàng của tôi</h2><AccountBankPanel userId={userId} editable/></section>}
-  {own&&allowPasswordChange&&<ChangePassword lang={lang}/>}
+  </div>)}
+  {own&&activeTab==='bank'&&<section className={'review-card '+styles.tabContent}><div className={styles.sectionHeading}><AppIcon name="landmark"/><div><h2>{t('Bank details','Thông tin ngân hàng')}</h2><p>{t('Manage the account used for transfers and payroll.','Quản lý tài khoản nhận chuyển khoản và lương.')}</p></div></div><AccountBankPanel userId={userId} editable/></section>}
+  {own&&allowPasswordChange&&activeTab==='security'&&<section className={'review-card '+styles.tabContent}><div className={styles.sectionHeading}><AppIcon name="shield-check"/><div><h2>{t('Account security','Bảo mật tài khoản')}</h2><p>{t('Update your password to keep your account secure.','Cập nhật mật khẩu để bảo vệ tài khoản.')}</p></div></div><ChangePassword lang={lang}/></section>}
  </div>;
 }

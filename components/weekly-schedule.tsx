@@ -1,56 +1,343 @@
 'use client';
-import {actionFetch} from '../lib/action-feedback';
-import {useEffect,useState,useRef} from 'react';
-import {scheduleWeek,addScheduleDays} from '../lib/work-schedule';
-import {localDay,netShiftMinutes} from '../lib/attendance';
-import {readScheduleResponse} from '../lib/work-schedule-response';
-import {searchEmployee} from '../lib/department-policy';
-const dayLabel=(day:string)=>day.split('-').reverse().join('/');
-const clock=(value:string)=>new Date(Date.parse(value)+7*3600000).toISOString().slice(11,16);
-const hours=(rows:any[])=>rows.reduce((sum,row)=>sum+netShiftMinutes(row.start,row.end,row.breakMinutes)/60,0).toFixed(2);
-async function api(path:string,method='GET',body?:object){const response=await actionFetch('/api/work-schedules'+path,{method,cache:'no-store',...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});const result=await readScheduleResponse(response);if(response.status===401)window.dispatchEvent(new Event('bm-session-expired'));if(!response.ok){const messages:Record<string,string>={SCHEDULE_CLOSED:'Lịch tuần đã chốt. Chỉ admin được sửa hoặc xóa.',INVALID_CAPACITY:'Số lượng phải là số nguyên từ 0 đến 10.000, chỉ thiết lập ngày hôm nay trở đi.',CAPACITY_BELOW_REGISTERED:'Không thể giảm số lượng dưới số nhân viên đã đăng ký.',SCHEDULE_FULL:'Ngày này đã đủ người đăng ký. Chọn ngày khác hoặc chờ có chỗ trống.',SCHEDULE_NOT_OPEN:'Quản lý hoặc admin chưa mở đăng ký cho ngày này.',SCHEDULE_OVERLAP:'Ca đăng ký chồng giờ với một ca khác của bạn.',SCHEDULE_PAST:'Chỉ đăng ký, sửa hoặc xóa ca chưa tới giờ bắt đầu.',SCHEDULE_CHANGED:'Lịch đã được thay đổi ở phiên khác. Làm mới rồi thử lại.',INVALID_SCHEDULE:'Kiểm tra ngày, giờ vào/ra, ca qua đêm và nghỉ trưa.',DEPARTMENT_REQUIRED:'Cần được admin xác nhận phòng ban trước khi đăng ký.',EMPLOYEE_NOT_ASSIGNED:'Cần mã nhân viên do admin cấp trước khi đăng ký.',FORBIDDEN:'Bạn chỉ được sửa hoặc xóa lịch của chính mình.'};throw Error(messages[result.error?.code||'']||'Không tải hoặc lưu được lịch. Vui lòng thử lại.')}return result.data}
-export default function WeeklySchedule(){
- const [week,setWeek]=useState(()=>scheduleWeek()),[departmentId,setDepartmentId]=useState(''),[departments,setDepartments]=useState<any[]>([]),[data,setData]=useState<any>(null),[search,setSearch]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[revision,setRevision]=useState(0),[editing,setEditing]=useState<any>(null);
- const createDraft=(selectedWeek:string)=>({id:crypto.randomUUID(),day:localDay()>=selectedWeek&&localDay()<=addScheduleDays(selectedWeek,6)?localDay():selectedWeek,start:'08:00',end:'17:00',overnight:false,breakHours:1,note:''});
- const [draft,setDraft]=useState<any>(()=>createDraft(scheduleWeek()));const activeWeek=useRef(week);activeWeek.current=week;
- useEffect(()=>{setDraft(createDraft(week));setEditing(null)},[week]);
- const loadedScope=useRef('');
- useEffect(()=>{let active=true;const scope=week+'|'+departmentId;if(loadedScope.current!==scope){setData(null);loadedScope.current=scope}api('?'+new URLSearchParams({week,departmentId})).then(result=>{if(active)setData(result)}).catch(error=>{if(active)setMessage(error.message)});return()=>{active=false}},[week,departmentId,revision]);
- useEffect(()=>{if(data?.ownerAdmin)actionFetch('/api/departments',{cache:'no-store'}).then(async response=>{if(response.ok)setDepartments((await response.json()).data)}).catch(()=>{})},[data?.ownerAdmin]);
- async function save(method:string,row:any){setBusy(true);setMessage('');try{await api(method==='POST'?'':'/'+row.id,method,method==='DELETE'?{version:row.version}:{id:row.id,version:row.version,day:row.day,start:row.start,end:row.end,overnight:row.overnight,breakMinutes:Math.round(row.breakHours*60),note:row.note});setMessage(method==='DELETE'?'Đã xóa ca đăng ký.':'Đã lưu đăng ký lịch làm tuần.');setEditing(null);setDraft(createDraft(activeWeek.current));setRevision(value=>value+1)}catch(error){setMessage(error instanceof Error?error.message:'Không lưu được lịch.')}finally{setBusy(false)}}
- function chooseWeek(value:string){if(!value)return;try{setWeek(scheduleWeek(value));setMessage('')}catch{setMessage('Ngày chưa hợp lệ.')}}
- const end=addScheduleDays(week,6),days=Array.from({length:7},(_,index)=>addScheduleDays(week,index));
- const employeeMap=new Map<string,any>();for(const person of data?.employees||[])employeeMap.set(person.id,person);for(const row of data?.rows||[])if(!employeeMap.has(row.userId))employeeMap.set(row.userId,{id:row.userId,code:row.employeeCode,name:row.employeeName,departmentName:departments.find(d=>d.id===row.departmentId)?.name||'Phòng ban đã đăng ký'});
- const people=[...employeeMap.values()].filter(person=>!search||searchEmployee(person.code+' '+person.name).includes(searchEmployee(search))).sort((a,b)=>a.name.localeCompare(b.name,'vi'));const visibleIds=new Set(people.map(person=>person.id));const rows=(data?.rows||[]).filter((row:any)=>visibleIds.has(row.userId));
- const capacityDepartment=data?.capacityDepartmentId||'';
- const ownDepartment=data?.registrationDepartmentId||'';
- const bookedForDay=(data?.capacityCounts||[]).find((item:any)=>item.departmentId===ownDepartment&&item.day===(editing||draft).day)?.registered||0;
- const limitForDay=(data?.capacities||[]).find((item:any)=>item.departmentId===ownDepartment&&item.day===(editing||draft).day)?.capacity;
- const alreadyBooked=(data?.rows||[]).some((row:any)=>row.userId===data.viewerId&&row.departmentId===ownDepartment&&row.day===(editing||draft).day);
- const noSeat=!data?.ownerAdmin&&!alreadyBooked&&(limitForDay===undefined||bookedForDay>=limitForDay);
- const closed=(id:string)=>data?.closures?.some((item:any)=>item.departmentId===id);
- const ownClosed=closed(ownDepartment);
- const form=editing||draft;const change=(patch:object)=>editing?setEditing({...editing,...patch}):setDraft({...draft,...patch});
- return <section><h1>Đăng ký lịch làm việc trong tuần</h1><p>Lịch dự kiến theo giờ Việt Nam (UTC+7). Đăng ký lịch không thay thế chấm công và không tự tính vào lương.</p><div style={{display:'flex',gap:12,flexWrap:'wrap',alignItems:'end'}}><button className="btn" disabled={busy} onClick={()=>{setWeek(addScheduleDays(week,-7));setMessage('')}}>Tuần trước</button><label>Chọn ngày trong tuần <input type="date" value={week} disabled={busy} onChange={event=>chooseWeek(event.target.value)}/></label><button className="btn" disabled={busy} onClick={()=>{setWeek(addScheduleDays(week,7));setMessage('')}}>Tuần sau</button><button className="btn" disabled={busy} onClick={()=>setWeek(scheduleWeek())}>Tuần này</button><button className="btn" disabled={busy} onClick={()=>setRevision(value=>value+1)}>Làm mới lịch</button></div><h2>Thứ hai {dayLabel(week)} – Chủ nhật {dayLabel(end)}</h2>
- {message&&<p role="status">{message}</p>}{!data?<p>Đang tải lịch…</p>:<>
- {data.ownerAdmin&&<label>Lọc phòng ban <select value={departmentId} disabled={busy} onChange={event=>{setDepartmentId(event.target.value);setMessage('')}}><option value="">Tất cả phòng ban</option>{departments.map(department=><option value={department.id} key={department.id}>{department.name}</option>)}</select></label>}
- {capacityDepartment&&<section className="review-card"><h2>{closed(capacityDepartment)?'Lịch tuần đã chốt':'Lịch tuần đang mở'}</h2>{closed(capacityDepartment)?<p>Chỉ admin được sửa hoặc xóa lịch đã chốt.</p>:data.canManageCapacity&&<button className="btn primary" disabled={busy} onClick={async()=>{if(!window.confirm('Chốt lịch tuần của phòng ban này? Sau khi chốt chỉ admin được sửa hoặc xóa.'))return;setBusy(true);try{await api('/close','POST',{departmentId:capacityDepartment,week});setEditing(null);setRevision(value=>value+1);setMessage('Đã chốt lịch tuần.')}catch(error){setMessage(error instanceof Error?error.message:'Không chốt được lịch.')}finally{setBusy(false)}}}>Chốt lịch tuần</button>}</section>}
- <section className="review-card"><h2>Số lượng đăng ký mỗi ngày</h2>{!capacityDepartment?<p>Chọn một phòng ban để xem và thiết lập số lượng.</p>:<>
- <div className="schedule-capacities">{days.map(day=>{const limit=data.capacities?.find((item:any)=>item.departmentId===capacityDepartment&&item.day===day)?.capacity;const count=Number(data.capacityCounts?.find((item:any)=>item.departmentId===capacityDepartment&&item.day===day)?.registered||0);return <article key={day}><strong>{dayLabel(day)}</strong><br/>{limit===undefined?'Chưa mở đăng ký':`${count}/${limit} người · Còn ${Math.max(0,limit-count)} chỗ`}</article>})}</div>
- {data.canManageCapacity&&<CapacitySetup key={week+capacityDepartment} days={days} departmentId={capacityDepartment} limits={data.capacities||[]} counts={data.capacityCounts||[]} busy={busy} onSave={async values=>{setBusy(true);setMessage('');try{await api('/capacity','PATCH',{departmentId:capacityDepartment,days:values});setRevision(value=>value+1);setMessage('Đã lưu số lượng đăng ký theo ngày.')}catch(error){setMessage(error instanceof Error?error.message:'Không lưu được số lượng.')}finally{setBusy(false)}}}/>}</>}
- </section>
- {((editing&&data.ownerAdmin)||(data.canRegister&&end>=localDay()&&(!ownClosed||data.ownerAdmin)))?<form className="review-card" onSubmit={event=>{event.preventDefault();void save(editing?'PATCH':'POST',form)}}><h2>{editing?`Sửa ca · ${editing.employeeName}`:'Đăng ký ca làm của tôi'}</h2><div style={{display:'flex',gap:12,flexWrap:'wrap'}}><label>Ngày làm <input type="date" value={form.day} min={data.ownerAdmin?week:week>localDay()?week:localDay()} max={end} required disabled={busy} onChange={event=>change({day:event.target.value})}/></label><label>Giờ bắt đầu <input type="time" value={form.start} required disabled={busy} onChange={event=>change({start:event.target.value})}/></label><label>Giờ kết thúc <input type="time" value={form.end} required disabled={busy} onChange={event=>change({end:event.target.value})}/></label><label>Nghỉ trưa (giờ) <input type="number" min="0" max="24" step="0.25" required disabled={busy} value={form.breakHours} onChange={event=>change({breakHours:Number(event.target.value)})}/></label></div><label><input type="checkbox" checked={form.overnight} disabled={busy} onChange={event=>change({overnight:event.target.checked})}/> Giờ kết thúc thuộc ngày hôm sau</label><label>Ghi chú công việc / địa điểm dự kiến <textarea maxLength={1000} value={form.note} disabled={busy} onChange={event=>change({note:event.target.value})}/></label><button className="btn primary" disabled={busy||noSeat}>{editing?'Lưu thay đổi':'Đăng ký ca làm'}</button>{noSeat&&<p role="status">{limitForDay===undefined?'Ngày này chưa mở đăng ký.':'Ngày này đã đủ số người đăng ký.'}</p>}{editing&&<button type="button" className="btn" disabled={busy} onClick={()=>setEditing(null)}>Hủy sửa</button>}</form>:<p>{ownClosed?'Lịch tuần đã chốt. Chỉ admin được sửa hoặc xóa.':end<localDay()?'Tuần đã qua: chỉ xem lại lịch đã đăng ký.':'Cần mã nhân viên và phòng ban đã được admin xác nhận để đăng ký ca.'}</p>}
 
- <label>Tìm mã nhân viên / họ tên <input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Mã NV hoặc tên"/></label><h2>{data.canViewDepartment?'Lịch nhân viên trong phạm vi quản lý':'Lịch đã đăng ký của tôi'}</h2><p>{people.filter(person=>rows.some((row:any)=>row.userId===person.id)).length}/{people.length} nhân viên đã đăng ký · Tổng giờ dự kiến: {hours(rows)} giờ</p>
- <div style={{overflowX:'auto'}}><table style={{minWidth:1300,width:'100%',textAlign:'left'}}><thead><tr><th>Nhân viên</th>{days.map((day,index)=><th key={day}>{index===6?'CN':'T'+(index+2)}<br/>{dayLabel(day)}</th>)}<th>Tổng giờ dự kiến</th></tr></thead><tbody>{people.map(person=><tr key={person.id}><td><strong>{person.code} · {person.name}</strong><br/>{person.departmentName}</td>{days.map(day=><td key={day} style={{verticalAlign:'top',minWidth:145}}>{rows.filter((row:any)=>row.userId===person.id&&row.day===day).map((row:any)=><div key={row.id} style={{paddingBottom:10}}><strong>{clock(row.start)}–{clock(row.end)}{!!row.overnight&&' (+1 ngày)'}</strong><br/>Nghỉ: {row.breakMinutes} phút<br/><span style={{whiteSpace:'pre-wrap'}}>{row.note}</span></div>)}{!rows.some((row:any)=>row.userId===person.id&&row.day===day)&&<small>Chưa đăng ký</small>}</td>)}<td>{hours(rows.filter((row:any)=>row.userId===person.id))}</td></tr>)}</tbody></table></div>{!people.length&&<p>Chưa có nhân viên hoặc lịch phù hợp với bộ lọc.</p>}
- <h2>Chi tiết các ca đã đăng ký</h2>{rows.map((row:any)=><article className="review-card" key={row.id}><strong>{row.employeeCode} · {row.employeeName} · {dayLabel(row.day)} · {clock(row.start)}–{clock(row.end)} {!!row.overnight&&'(+1 ngày)'}</strong><p>Nghỉ trưa: {row.breakMinutes} phút · Dự kiến: {hours([row])} giờ</p><p style={{whiteSpace:'pre-wrap'}}>{row.note||'Không có ghi chú.'}</p>{(data.ownerAdmin||(row.userId===data.viewerId&&!closed(row.departmentId)&&Date.parse(row.start)>Date.now()))&&<><button className="btn" disabled={busy} onClick={()=>setEditing({...row,start:clock(row.start),end:clock(row.end),overnight:!!row.overnight,breakHours:row.breakMinutes/60})}>Sửa ca</button><button className="btn" disabled={busy} onClick={()=>{if(window.confirm('Xóa ca đăng ký này?'))void save('DELETE',row)}}>Xóa ca</button></>}</article>)}
- </>}
- </section>
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { actionFetch } from '../lib/action-feedback';
+import { scheduleWeek, addScheduleDays, registrationDayPassed } from '../lib/work-schedule';
+import { localDay, netShiftMinutes } from '../lib/attendance';
+import { readScheduleResponse } from '../lib/work-schedule-response';
+import { searchEmployee } from '../lib/department-policy';
+import { AppIcon } from './ui/icon';
+import { Button } from './ui/button';
+import { SearchInput } from './ui/search-input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
+import { WeekCalendar, type DayState } from './work-schedule/week-calendar';
+import { ScheduleRegistrationDialog, type ScheduleForm } from './work-schedule/schedule-registration-dialog';
+import { ScheduleConfirmDialog } from './work-schedule/schedule-confirm-dialog';
+import { CapacityPanel } from './work-schedule/capacity-panel';
+import { MonthCalendar, weekStarts, type DayStatus, type WeekStatus } from './work-schedule/month-calendar';
+import { ScheduleDetailsDialog } from './work-schedule/schedule-details-dialog';
+import styles from './work-schedule/weekly-schedule.module.scss';
+
+type Language = 'vi' | 'en';
+type ViewMode = 'week' | 'month';
+type ConfirmTarget = { type: 'delete'; row: any } | { type: 'close' | 'reopen' } | null;
+
+const ERROR_MESSAGES: Record<string, [string, string]> = {
+  SCHEDULE_CLOSED: ['This week is closed. Only an admin can edit or delete shifts.', 'Lịch tuần đã chốt. Chỉ admin được sửa hoặc xóa.'],
+  INVALID_CAPACITY: ['Capacity must be a whole number from 0 to 10,000.', 'Số lượng phải là số nguyên từ 0 đến 10.000.'],
+  CAPACITY_BELOW_REGISTERED: ['Capacity cannot be lower than the number of registered employees.', 'Không thể giảm số lượng dưới số nhân viên đã đăng ký.'],
+  SCHEDULE_FULL: ['This day is full. Choose another day or wait for an opening.', 'Ngày này đã đủ người đăng ký. Chọn ngày khác hoặc chờ có chỗ trống.'],
+  SCHEDULE_NOT_OPEN: ['Registration is not open for this day yet.', 'Ngày này chưa mở đăng ký.'],
+  SCHEDULE_OVERLAP: ['This shift overlaps another shift you registered.', 'Ca đăng ký chồng giờ với một ca khác của bạn.'],
+  SCHEDULE_PAST: ['Only shifts that have not started can be changed or removed.', 'Chỉ đăng ký, sửa hoặc xóa ca chưa tới giờ bắt đầu.'],
+  SCHEDULE_CHANGED: ['The schedule changed in another session. Refresh and try again.', 'Lịch đã được thay đổi ở phiên khác. Làm mới rồi thử lại.'],
+  INVALID_SCHEDULE: ['Check the date, times, overnight setting and break duration.', 'Kiểm tra ngày, giờ vào/ra, ca qua đêm và nghỉ trưa.'],
+  DEPARTMENT_REQUIRED: ['An admin must approve your department before you can register.', 'Cần được admin xác nhận phòng ban trước khi đăng ký.'],
+  EMPLOYEE_NOT_ASSIGNED: ['An admin must assign your employee code before you can register.', 'Cần mã nhân viên do admin cấp trước khi đăng ký.'],
+  FORBIDDEN: ['You can only change or remove your own schedule.', 'Bạn chỉ được sửa hoặc xóa lịch của chính mình.'],
+};
+
+function text(lang: Language, en: string, vi: string) { return lang === 'vi' ? vi : en; }
+const clock = (value: string) => new Date(Date.parse(value) + 7 * 60 * 60 * 1000).toISOString().slice(11, 16);
+const plannedHours = (rows: any[]) => rows.reduce((sum, row) => sum + netShiftMinutes(row.start, row.end, row.breakMinutes) / 60, 0).toFixed(2);
+
+
+async function api(path: string, method = 'GET', body?: object, lang: Language = 'vi') {
+  const response = await actionFetch('/api/work-schedules' + path, { method, cache: 'no-store', ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
+  const result = await readScheduleResponse(response);
+  if (response.status === 401) window.dispatchEvent(new Event('bm-session-expired'));
+  if (!response.ok) {
+    const code = result.error?.code || '';
+    if (code === 'INVALID_WEEK') throw Error(text(lang, 'The selected week is not valid.', 'Ngày trong tuần chưa hợp lệ.'));
+    throw Error(ERROR_MESSAGES[code]?.[lang === 'vi' ? 1 : 0] || text(lang, 'Could not load or save the schedule. Please try again.', 'Không tải hoặc lưu được lịch. Vui lòng thử lại.'));
+  }
+  return result.data;
 }
 
-function CapacitySetup({days,departmentId,limits,counts,busy,onSave}:{days:string[];departmentId:string;limits:any[];counts:any[];busy:boolean;onSave:(values:{day:string;capacity:number}[])=>Promise<void>}){
- const available=days.filter(day=>day>=localDay());
- const [values,setValues]=useState<Record<string,number>>(()=>Object.fromEntries(available.map(day=>[day,limits.find(row=>row.departmentId===departmentId&&row.day===day)?.capacity??Number(counts.find(row=>row.departmentId===departmentId&&row.day===day)?.registered||0)])));
- if(!available.length)return null;
- return <form onSubmit={event=>{event.preventDefault();void onSave(available.map(day=>({day,capacity:values[day]})))}}><p>0 = đóng đăng ký. Mỗi nhân viên chỉ tính một chỗ/ngày, kể cả đăng ký nhiều ca.</p><div className="schedule-capacities">{available.map(day=><label key={day}>{dayLabel(day)}<input type="number" required min={Number(counts.find(row=>row.departmentId===departmentId&&row.day===day)?.registered||0)} max={10000} step={1} disabled={busy} value={values[day]} onChange={event=>setValues({...values,[day]:Number(event.target.value)})}/></label>)}</div><button className="btn primary" disabled={busy}>Lưu số lượng đăng ký</button></form>;
+function WeeklySchedule({ lang = 'vi' }: { lang?: string }) {
+  const locale: Language = lang === 'vi' ? 'vi' : 'en';
+  const t = (en: string, vi: string) => text(locale, en, vi);
+  const today = localDay();
+  const [week, setWeek] = useState(() => scheduleWeek());
+  const [selectedDay, setSelectedDay] = useState(() => localDay());
+  const [month, setMonth] = useState(() => scheduleWeek().slice(0, 7));
+  const [viewMode, setViewMode] = useState<ViewMode>('week');
+  const [monthStatuses, setMonthStatuses] = useState<Record<string, WeekStatus>>({});
+  const [monthLoading, setMonthLoading] = useState(true);
+  const [departmentId, setDepartmentId] = useState('');
+  const [departments, setDepartments] = useState<any[]>([]);
+  const [data, setData] = useState<any>(null);
+  const [search, setSearch] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [message, setMessage] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [revision, setRevision] = useState(0);
+  const [editing, setEditing] = useState<any>(null);
+  const [viewingRow, setViewingRow] = useState<any>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [confirmTarget, setConfirmTarget] = useState<ConfirmTarget>(null);
+  const createDraft = (selectedWeek: string, selectedDay?: string): ScheduleForm => ({
+    id: crypto.randomUUID(),
+    day: selectedDay || (today >= selectedWeek && today <= addScheduleDays(selectedWeek, 6) ? today : selectedWeek),
+    start: '08:00', end: '17:00', overnight: false, breakHours: 1, note: '',
+  });
+  const [draft, setDraft] = useState<ScheduleForm>(() => createDraft(scheduleWeek()));
+  const activeWeek = useRef(week);
+  activeWeek.current = week;
+  const weekEnd = addScheduleDays(week, 6);
+  const days = useMemo(() => Array.from({ length: 7 }, (_, index) => addScheduleDays(week, index)), [week]);
+
+  useEffect(() => {
+    setDraft(createDraft(week, selectedDay >= week && selectedDay <= addScheduleDays(week, 6) ? selectedDay : undefined));
+    setEditing((current: any) => current && scheduleWeek(current.day) === week ? current : null);
+  }, [week]);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setLoadError('');
+    setData(null);
+    const query = new URLSearchParams({ week, departmentId });
+    api('?' + query, 'GET', undefined, locale)
+      .then(result => { if (active) setData(result); })
+      .catch(error => { if (active) setLoadError(error instanceof Error ? error.message : t('Could not load the schedule.', 'Không tải được lịch.')); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [week, departmentId, revision, locale]);
+
+  useEffect(() => {
+    let active = true;
+    const weeks = weekStarts(month).map(days => days[0]);
+    setMonthLoading(true);
+    setMonthStatuses({});
+    const loadMonth = async () => {
+      const results = await Promise.all(weeks.map(async weekStart => {
+        try {
+          const query = new URLSearchParams({ week: weekStart, departmentId });
+          const result = await api('?' + query, 'GET', undefined, locale);
+          const ownDepartmentId = result.registrationDepartmentId || result.capacityDepartmentId || '';
+          const closed = !!result.closures?.some((item: any) => item.departmentId === ownDepartmentId);
+          const rows = result.rows || [];
+          const registered = !!result.viewerId && rows.some((row: any) => row.userId === result.viewerId && row.departmentId === ownDepartmentId);
+          const capacityByDay = result.capacities || [];
+          const countByDay = result.capacityCounts || [];
+          const hasOpenSeat = Array.from({ length: 7 }, (_, index) => addScheduleDays(weekStart, index)).some(day => {
+            if (day < today || registrationDayPassed(day)) return false;
+            const capacity = capacityByDay.find((item: any) => item.departmentId === (result.capacityDepartmentId || ownDepartmentId) && item.day === day)?.capacity;
+            const count = Number(countByDay.find((item: any) => item.departmentId === (result.capacityDepartmentId || ownDepartmentId) && item.day === day)?.registered || 0);
+            return capacity !== undefined && count < capacity;
+          });
+          const weekEndDate = addScheduleDays(weekStart, 6);
+          const dayStatuses = Object.fromEntries(Array.from({ length: 7 }, (_, index) => {
+            const day = addScheduleDays(weekStart, index);
+            const dayCapacity = capacityByDay.find((item: any) => item.departmentId === (result.capacityDepartmentId || ownDepartmentId) && item.day === day)?.capacity;
+            const dayRegistered = Number(countByDay.find((item: any) => item.departmentId === (result.capacityDepartmentId || ownDepartmentId) && item.day === day)?.registered || 0);
+            const own = rows.some((row: any) => row.userId === result.viewerId && row.departmentId === ownDepartmentId && row.day === day);
+            const hasSchedules = dayRegistered > 0;
+            const dayClosed = closed;
+            const past = day < today;
+            const startTimePassed = registrationDayPassed(day);
+            const full = !result.ownerAdmin && !own && (dayCapacity === undefined || dayRegistered >= dayCapacity);
+            const allowed = !!result.canRegister && weekEndDate >= today && !past && !startTimePassed && (result.ownerAdmin || !dayClosed) && (result.ownerAdmin || !full);
+            return [day, { capacity: dayCapacity, registered: dayRegistered, own, allowed, hasSchedules, shiftRows: rows.filter((row: any) => row.day === day) }];
+          }));
+          return [weekStart, {
+            unlocked: !!result.canRegister && weekEndDate >= today && !closed && (hasOpenSeat || registered),
+            closed,
+            hasSchedules: countByDay.some((item: any) => Number(item.registered) > 0),
+            registered,
+            shiftCount: countByDay.reduce((sum: number, item: any) => sum + Number(item.registered || 0), 0),
+            days: dayStatuses,
+          } satisfies WeekStatus] as const;
+        } catch {
+          return [weekStart, { unlocked: false, closed: false, hasSchedules: false, registered: false, shiftCount: 0, days: {} } satisfies WeekStatus] as const;
+        }
+      }));
+      if (active) setMonthStatuses(Object.fromEntries(results));
+      if (active) setMonthLoading(false);
+    };
+    void loadMonth();
+    return () => { active = false; };
+  }, [month, departmentId, revision, locale, today]);
+
+  useEffect(() => {
+    if (!data?.ownerAdmin) return;
+    let active = true;
+    actionFetch('/api/departments', { cache: 'no-store' }).then(async response => {
+      if (response.ok && active) setDepartments((await response.json()).data);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [data?.ownerAdmin]);
+
+  useEffect(() => {
+    if (data?.ownerAdmin && !departmentId && departments.length === 1) {
+      setDepartmentId(String(departments[0].id));
+    }
+  }, [data?.ownerAdmin, departmentId, departments]);
+
+  const employeeMap = new Map<string, any>();
+  for (const person of data?.employees || []) employeeMap.set(person.id, person);
+  for (const row of data?.rows || []) if (!employeeMap.has(row.userId)) employeeMap.set(row.userId, { id: row.userId, code: row.employeeCode, name: row.employeeName, departmentId: row.departmentId, departmentName: departments.find(item => item.id === row.departmentId)?.name || t('Previously registered department', 'Phòng ban đã đăng ký') });
+  const people = [...employeeMap.values()]
+    .filter(person => !search || searchEmployee(`${person.code} ${person.name}`).includes(searchEmployee(search)))
+    .sort((a, b) => a.name.localeCompare(b.name, locale === 'vi' ? 'vi' : 'en'));
+  const visibleIds = new Set(people.map(person => person.id));
+  const rows = (data?.rows || []).filter((row: any) => visibleIds.has(row.userId));
+  const ownerAdmin = !!data?.ownerAdmin;
+  const ownDepartment = data?.registrationDepartmentId || '';
+  const capacityDepartment = data?.capacityDepartmentId || '';
+  const ownClosed = !!data?.closures?.some((item: any) => item.departmentId === ownDepartment);
+  const capacityClosed = !!data?.closures?.some((item: any) => item.departmentId === capacityDepartment);
+  const currentForm = editing || draft;
+  const formDay = currentForm.day;
+  const alreadyBooked = (data?.rows || []).some((row: any) => row.userId === data?.viewerId && row.departmentId === ownDepartment && row.day === formDay);
+  const ownCapacity = (data?.capacities || []).find((item: any) => item.departmentId === ownDepartment && item.day === formDay)?.capacity;
+  const ownRegistered = Number((data?.capacityCounts || []).find((item: any) => item.departmentId === ownDepartment && item.day === formDay)?.registered || 0);
+  const noSeat = !!data && data.week === week && !ownerAdmin && !alreadyBooked && (ownCapacity === undefined || ownRegistered >= ownCapacity);
+
+  const dayState: Record<string, DayState> = Object.fromEntries(days.map(day => {
+    const capacity = (data?.capacities || []).find((item: any) => item.departmentId === capacityDepartment && item.day === day)?.capacity;
+    const registered = Number((data?.capacityCounts || []).find((item: any) => item.departmentId === capacityDepartment && item.day === day)?.registered || 0);
+    const already = (data?.rows || []).some((row: any) => row.userId === data?.viewerId && row.departmentId === ownDepartment && row.day === day);
+    const isPast = day < today;
+    const startTimePassed = registrationDayPassed(day);
+    const isClosed = ownClosed;
+    const full = !ownerAdmin && !already && (ownCapacityFor(day) === undefined || ownCountFor(day) >= ownCapacityFor(day)!);
+    const allowed = !!data?.canRegister && weekEnd >= today && !isPast && !startTimePassed && (ownerAdmin || !isClosed) && (ownerAdmin || !full);
+    const registrationStatus = data?.registrationStatus;
+    const approvalPending = registrationStatus === 'pending';
+    const label = allowed ? t('Open', 'Đang mở') : approvalPending ? t('Account awaiting approval', 'Tài khoản chờ duyệt') : ownerAdmin && !data?.canRegister ? t('Admin view', 'Chế độ quản trị') : isPast || startTimePassed ? t('Registration time passed', 'Đã quá thời gian') : registrationStatus === 'employee_unassigned' ? t('Employee setup required', 'Chờ cấp mã nhân viên') : registrationStatus === 'no_department' ? t('Department approval required', 'Chưa có phòng ban được duyệt') : !data?.canRegister ? t('Admin setup required', 'Chờ admin xử lý') : weekEnd < today ? t('Past week', 'Tuần đã qua') : isClosed && !ownerAdmin ? t('Closed', 'Đã chốt') : full ? ownCapacityFor(day) === undefined ? t('Not open', 'Chưa mở') : t('Full', 'Đã đủ') : t('Unavailable', 'Chưa mở');
+    return [day, { allowed, label, buttonLabel: allowed ? t('Register', 'Đăng ký') : label, registered, capacity, registeredByViewer: already, today: day === today }];
+  }));
+
+  function ownCapacityFor(day: string) { return (data?.capacities || []).find((item: any) => item.departmentId === ownDepartment && item.day === day)?.capacity; }
+  function ownCountFor(day: string) { return Number((data?.capacityCounts || []).find((item: any) => item.departmentId === ownDepartment && item.day === day)?.registered || 0); }
+  function navigateWeek(next: string, focusDay?: string, keepFormOpen = false, preserveMonth = false) {
+    const monday = scheduleWeek(next);
+    const focus = focusDay || (today >= monday && today <= addScheduleDays(monday, 6) ? today : monday);
+    if (!keepFormOpen) { setFormOpen(false); setEditing(null); }
+    const nextMonth = monday.slice(0, 7);
+    setWeek(monday); setSelectedDay(focus); if (!preserveMonth) setMonth(nextMonth); setMessage(''); setLoadError('');
+  }
+  function selectDay(day: string, status?: DayStatus) {
+    navigateWeek(day, day, !!status?.allowed, true);
+    const ownShift = status?.shiftRows?.find(row => row.userId === data?.viewerId && row.day === day);
+    if (ownShift) setViewingRow(ownShift);
+    else if (status?.allowed) startRegistration(day, true);
+  }
+  function startRegistration(day: string, knownAllowed = false) {
+    if (!(knownAllowed || dayState[day]?.allowed)) return;
+    setEditing(null);
+    setDraft(createDraft(week, day));
+    setMessage('');
+    setFormOpen(true);
+  }
+  function startEditing(row: any) {
+    const rowWeek = scheduleWeek(row.day);
+    if (rowWeek !== week) navigateWeek(row.day, row.day, true);
+    setEditing({ ...row, start: clock(row.start), end: clock(row.end), overnight: !!row.overnight, breakHours: row.breakMinutes / 60 });
+    setMessage('');
+    setFormOpen(true);
+  }
+  function canEdit(row: any) {
+    return ownerAdmin || (row.userId === data?.viewerId && !data?.closures?.some((item: any) => item.departmentId === row.departmentId) && Date.parse(row.start) > Date.now());
+  }
+
+  async function save(method: 'POST' | 'PATCH' | 'DELETE', row: any) {
+    setBusy(true);
+    setMessage('');
+    try {
+      const target = method === 'DELETE' ? row : { ...row, ...(editing ? { id: editing.id, version: editing.version } : {}) };
+      const payload = method === 'DELETE' ? { version: target.version } : { id: target.id, version: target.version, day: target.day, start: target.start, end: target.end, overnight: target.overnight, breakMinutes: Math.round(target.breakHours * 60), note: target.note };
+      await api(method === 'POST' ? '' : '/' + target.id, method, payload, locale);
+      setMessage(method === 'DELETE' ? t('Shift deleted.', 'Đã xóa ca đăng ký.') : t('Weekly schedule saved.', 'Đã lưu đăng ký lịch làm tuần.'));
+      setFormOpen(false);
+      setEditing(null);
+      setDraft(createDraft(activeWeek.current));
+      setRevision(value => value + 1);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : t('Could not save this shift.', 'Không lưu được lịch.'));
+    } finally { setBusy(false); }
+  }
+
+  async function submitSchedule(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editing && new Date(`${currentForm.day}T${currentForm.start}:00+07:00`).getTime() <= Date.now()) {
+      setMessage(t('This start time has passed. Choose a future time.', 'Giờ bắt đầu đã qua. Hãy chọn thời gian trong tương lai.'));
+      return;
+    }
+    await save(editing ? 'PATCH' : 'POST', currentForm);
+  }
+
+  async function saveCapacity(values: { day: string; capacity: number }[]) {
+    setBusy(true); setMessage('');
+    try { await api('/capacity', 'PATCH', { departmentId: capacityDepartment, days: values }, locale); setRevision(value => value + 1); setMessage(t('Daily registration limits saved.', 'Đã lưu số lượng đăng ký theo ngày.')); }
+    catch (error) { setMessage(error instanceof Error ? error.message : t('Could not save the daily limits.', 'Không lưu được số lượng.')); }
+    finally { setBusy(false); }
+  }
+
+  async function confirmAction() {
+    if (!confirmTarget) return;
+    if (confirmTarget.type === 'delete') { await save('DELETE', confirmTarget.row); setConfirmTarget(null); return; }
+    setBusy(true); setMessage('');
+    const reopen = confirmTarget.type === 'reopen';
+    try { await api('/close', reopen ? 'DELETE' : 'POST', { departmentId: capacityDepartment, week }, locale); setEditing(null); setFormOpen(false); setRevision(value => value + 1); setMessage(reopen ? t('Registration reopened for this week.', 'Đã mở lại đăng ký tuần này.') : t('Week registration closed.', 'Đã chốt lịch tuần.')); }
+    catch (error) { setMessage(error instanceof Error ? error.message : reopen ? t('Could not reopen this week.', 'Không mở lại được lịch tuần.') : t('Could not close this week.', 'Không chốt được lịch.')); }
+    finally { setBusy(false); setConfirmTarget(null); }
+  }
+
+  const dateInput = (day: string) => new Intl.DateTimeFormat(locale === 'vi' ? 'vi-VN' : 'en-GB', { day: '2-digit', month: 'short', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(`${day}T12:00:00+07:00`));
+  const departmentName = departments.find(item => item.id === capacityDepartment)?.name || data?.employees?.find((person: any) => person.departmentId === capacityDepartment)?.departmentName || '';
+  const registeredEmployeeCount = people.filter(person => rows.some((row: any) => row.userId === person.id)).length;
+  const weekLabel = `${dateInput(week)} — ${dateInput(weekEnd)}`;
+
+  function jumpToMonth(nextMonth: string) {
+    setMonth(nextMonth);
+  }
+
+  return <section className={styles.page}>
+    <header className={styles.header}><div><span className={styles.eyebrow}>{t('TEAM AVAILABILITY', 'LỊCH CỦA NHÓM')}</span><h1>{t('Weekly work schedule', 'Lịch làm việc tuần')}</h1><p>{t('Choose a day on the calendar to register a shift. Planned shifts do not replace attendance records or calculate payroll.', 'Chọn ngày trên lịch để đăng ký ca. Lịch dự kiến không thay thế chấm công và không tự tính vào lương.')}</p></div></header>
+
+    <div className={styles.controls}>
+      <div className={styles.weekNavigation}>
+        <div className={styles.weekNavigationFooter}>
+          <Button type="button" variant="outline" size="icon" className={styles.iconButton} disabled={busy} aria-label={t('Previous week', 'Tuần trước')} onClick={() => navigateWeek(addScheduleDays(week, -7))}><AppIcon name="chevron-down" className={styles.previous}/></Button>
+          <strong>{weekLabel}</strong>
+          <Button type="button" variant="outline" size="icon" className={styles.iconButton} disabled={busy} aria-label={t('Next week', 'Tuần sau')} onClick={() => navigateWeek(addScheduleDays(week, 7))}><AppIcon name="chevron-down" className={styles.next}/></Button>
+          <Button type="button" variant="outline" className={styles.toolbarButton} disabled={busy} onClick={() => navigateWeek(scheduleWeek())}>{t('This week', 'Tuần này')}</Button>
+        </div>
+      </div>
+      <Button type="button" variant="outline" className={styles.toolbarButton} disabled={busy || loading} onClick={() => setRevision(value => value + 1)}><AppIcon name={loading ? 'loader-circle' : 'calendar-days'} className={loading ? styles.spin : undefined}/>{t('Refresh', 'Làm mới')}</Button>
+      {data?.ownerAdmin && <Select items={[{ value: '', label: t('All departments', 'Tất cả phòng ban') }, ...departments.map(item => ({ value: item.id, label: item.name }))]} value={departmentId} onValueChange={value => { setDepartmentId(String(value ?? '')); setMessage(''); }}>
+        <SelectTrigger className={styles.departmentSelect} aria-label={t('Filter by department', 'Lọc phòng ban')}><SelectValue placeholder={t('All departments', 'Tất cả phòng ban')}/></SelectTrigger>
+        <SelectContent><SelectItem value="">{t('All departments', 'Tất cả phòng ban')}</SelectItem>{departments.map(item => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
+      </Select>}
+      {data?.canViewDepartment && <SearchInput containerClassName={styles.search} aria-label={t('Search employees', 'Tìm nhân viên')} placeholder={t('Employee code or name', 'Mã nhân viên hoặc họ tên')} value={search} onChange={event => setSearch(event.target.value)}/>}
+      <span className={styles.toolbarSpacer}/>
+      <div className={styles.viewToggle} role="group" aria-label={t('Calendar view', 'Chế độ lịch')}>
+        <Button type="button" variant="ghost" className={`${styles.viewButton} ${viewMode === 'week' ? styles.viewButtonActive : ''}`} aria-pressed={viewMode === 'week'} onClick={() => setViewMode('week')}><AppIcon name="calendar-days"/>{t('Week', 'Tuần')}</Button>
+        <Button type="button" variant="ghost" className={`${styles.viewButton} ${viewMode === 'month' ? styles.viewButtonActive : ''}`} aria-pressed={viewMode === 'month'} onClick={() => setViewMode('month')}><AppIcon name="calendar-check"/>{t('Month', 'Tháng')}</Button>
+      </div>
+    </div>
+
+    {message && !formOpen && <p className={styles.statusMessage} role="status">{message}</p>}
+    {loadError && <div className={styles.error} role="alert">{loadError}<Button type="button" variant="outline" size="small" onClick={() => setRevision(value => value + 1)}>{t('Try again', 'Thử lại')}</Button></div>}
+    {viewMode === 'month'
+      ? <MonthCalendar month={month} selectedWeek={week} selectedDay={selectedDay} statuses={monthStatuses} loading={monthLoading} lang={locale} onMonthChange={jumpToMonth} onSelectDay={selectDay}/>
+      : loading && !data
+        ? <div className={styles.emptyState} role="status"><AppIcon name="loader-circle" className={styles.spin}/><strong>{t('Loading the week…', 'Đang tải lịch tuần…')}</strong></div>
+        : data && <>
+          <WeekCalendar periodLabel={weekLabel} days={days} rows={rows} lang={locale} canViewDepartment={!!data.canViewDepartment} selectedDay={selectedDay} viewerId={data.viewerId} dayState={dayState} hours={plannedHours} employeeCount={people.length} registeredEmployeeCount={registeredEmployeeCount} onRegister={startRegistration} canEdit={canEdit} onEdit={startEditing} onDelete={row => setConfirmTarget({ type: 'delete', row })}/>
+        </>}
+    {data?.canManageCapacity && <CapacityPanel key={`${week}:${capacityDepartment}`} days={days} departmentId={capacityDepartment} departmentName={departmentName} limits={data.capacities || []} counts={data.capacityCounts || []} busy={busy} lang={locale} closed={capacityClosed} canEdit={!!data.canManageCapacity} onSave={saveCapacity} onCloseWeek={() => setConfirmTarget({ type: 'close' })} onReopenWeek={ownerAdmin ? () => setConfirmTarget({ type: 'reopen' }) : undefined}/>}
+    {data && !data.canRegister && !data.ownerAdmin && <div className={styles.closedBanner}><AppIcon name="shield-check"/>{data.registrationStatus === 'pending' ? t('Your account is waiting for a workspace admin to approve your department request.', 'Tài khoản của bạn đang chờ admin không gian làm việc duyệt yêu cầu phòng ban.') : data.registrationStatus === 'employee_unassigned' ? t('A workspace admin needs to assign your employee code before you can register a shift.', 'Admin không gian làm việc cần cấp mã nhân viên trước khi bạn đăng ký ca.') : t('An approved department and employee code are required before you can register a shift.', 'Cần phòng ban được duyệt và mã nhân viên trước khi bạn đăng ký ca.')}</div>}
+    {data && !people.length && <div className={styles.emptyState}><AppIcon name="users"/><strong>{t('No employees or shifts match this view.', 'Không có nhân viên hoặc ca làm phù hợp với bộ lọc.')}</strong></div>}
+
+    <ScheduleRegistrationDialog open={formOpen} onOpenChange={open => { if (!open && !busy) { setFormOpen(false); setEditing(null); setMessage(''); } }} editing={editing} form={currentForm} onChange={patch => editing ? setEditing((current: any) => ({ ...current, ...patch })) : setDraft(current => ({ ...current, ...patch }))} busy={busy} noSeat={noSeat && !editing} timePassed={!editing && new Date(`${currentForm.day}T${currentForm.start}:00+07:00`).getTime() <= Date.now()} message={message} lang={locale} onSave={event => void submitSchedule(event)}/>
+    <ScheduleDetailsDialog open={!!viewingRow} row={viewingRow} registered={monthStatuses[scheduleWeek(viewingRow?.day || week)]?.days?.[viewingRow?.day]?.registered ?? ownCountFor(viewingRow?.day || week)} capacity={monthStatuses[scheduleWeek(viewingRow?.day || week)]?.days?.[viewingRow?.day]?.capacity ?? ownCapacityFor(viewingRow?.day || week)} lang={locale} canEdit={!!viewingRow && canEdit(viewingRow)} onOpenChange={open => { if (!open) setViewingRow(null); }} onEdit={() => { if (viewingRow) startEditing(viewingRow); setViewingRow(null); }} onDelete={() => { if (viewingRow) setConfirmTarget({ type: 'delete', row: viewingRow }); setViewingRow(null); }}/>
+    <ScheduleConfirmDialog open={!!confirmTarget} onOpenChange={open => { if (!open && !busy) setConfirmTarget(null); }} title={confirmTarget?.type === 'close' ? t('Close this week?', 'Chốt lịch tuần này?') : confirmTarget?.type === 'reopen' ? t('Reopen registration?', 'Mở lại đăng ký?') : t('Delete this shift?', 'Xóa ca đăng ký này?')} description={confirmTarget?.type === 'close' ? t('Users will no longer be able to register or change shifts this week.', 'User sẽ không thể đăng ký hoặc sửa ca trong tuần này.') : confirmTarget?.type === 'reopen' ? t('Users who meet the department and employee requirements will be able to register again.', 'User đủ điều kiện phòng ban và mã nhân viên sẽ có thể đăng ký lại.') : t('This removes the shift from the weekly calendar.', 'Ca làm sẽ bị xóa khỏi lịch tuần.')} confirmLabel={confirmTarget?.type === 'close' ? t('Close week', 'Chốt lịch tuần') : confirmTarget?.type === 'reopen' ? t('Reopen registration', 'Mở lại đăng ký') : t('Delete shift', 'Xóa ca')} destructive={confirmTarget?.type === 'delete'} busy={busy} lang={locale} onConfirm={() => void confirmAction()}/>
+  </section>;
 }
+
+export default WeeklySchedule;

@@ -1,0 +1,44 @@
+.page { display: grid; gap: 1.25rem; max-width: 76rem; margin: 0 auto; }
+.heading { display: grid; gap: .35rem; }
+.eyebrow { color: var(--primary); font-size: .67rem; font-weight: 750; letter-spacing: .14em; }
+.heading h1 { margin: .15rem 0; color: var(--heading); font-size: clamp(1.75rem, 2.5vw, 2.4rem); letter-spacing: -.045em; }
+.heading p { margin: 0; color: var(--muted); font-size: .9rem; }
+.lookup { display: grid; grid-template-columns: minmax(16rem, 1fr) minmax(13rem, 18rem) auto; align-items: end; gap: 1rem; padding: 1.2rem; border: 1px solid var(--border); border-radius: 1rem; background: var(--surface); box-shadow: 0 .75rem 1.8rem rgb(0 0 0 / 7%); }
+.lookupIntro { display: flex; min-width: 0; align-items: center; gap: .8rem; align-self: center; }
+.lookupIcon { display: grid; flex: 0 0 2.8rem; width: 2.8rem; height: 2.8rem; place-items: center; border: 1px solid color-mix(in srgb, var(--primary) 30%, var(--border)); border-radius: .85rem; background: color-mix(in srgb, var(--primary) 10%, var(--surface)); color: var(--primary); }
+.lookupIntro strong { color: var(--heading); font-size: .9rem; }
+.lookupIntro p { margin: .18rem 0 0; color: var(--muted); font-size: .74rem; line-height: 1.45; }
+.periodField { display: grid; min-width: 0; gap: .4rem; color: var(--heading); font-size: .75rem; font-weight: 650; }
+.periodField input { min-height: 2.8rem; width: 100%; }
+.lookup > button { min-height: 2.8rem; gap: .5rem; white-space: nowrap; }
+.feedback { display: flex; align-items: center; gap: .55rem; margin: 0; padding: .8rem .95rem; border: 1px solid color-mix(in srgb, var(--destructive) 28%, var(--border)); border-radius: .75rem; background: color-mix(in srgb, var(--destructive) 7%, var(--surface)); color: var(--heading); font-size: .83rem; }
+.feedback svg { flex: 0 0 auto; color: var(--destructive); }
+.empty { display: grid; min-height: 13rem; align-content: center; justify-items: center; gap: .45rem; border: 1px dashed var(--border); border-radius: 1rem; color: var(--muted); text-align: center; }
+.empty svg { color: var(--primary); }
+.empty strong { color: var(--heading); font-size: .92rem; }
+.empty span { font-size: .78rem; }
+.results { display: grid; gap: .75rem; }
+.resultsHeading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.resultsHeading h2 { margin: .2rem 0 0; color: var(--heading); font-size: 1.2rem; }
+.resultCount { display: grid; min-width: 2.2rem; height: 2.2rem; place-items: center; padding: 0 .5rem; border: 1px solid var(--border); border-radius: 2rem; background: var(--soft); color: var(--primary); font-size: .8rem; font-weight: 750; }
+.slip { display: flex; min-width: 0; align-items: center; gap: .8rem; padding: .9rem 1rem; border: 1px solid var(--border); border-radius: .85rem; background: var(--surface); transition: border-color .18s ease, transform .18s ease; }
+.slip:hover { transform: translateY(-.08rem); border-color: color-mix(in srgb, var(--primary) 42%, var(--border)); }
+.slipIcon { display: grid; flex: 0 0 2.6rem; width: 2.6rem; height: 2.6rem; place-items: center; border-radius: .75rem; background: var(--soft); color: var(--primary); }
+.slipCopy { display: grid; min-width: 0; flex: 1; gap: .2rem; }
+.slipCopy strong { overflow: hidden; color: var(--heading); font-size: .84rem; text-overflow: ellipsis; white-space: nowrap; }
+.slipCopy span { color: var(--muted); font-size: .72rem; }
+.slip button { gap: .4rem; }
+
+@media (max-width: 760px) {
+  .lookup { grid-template-columns: 1fr 1fr; gap: .85rem; padding: 1rem; }
+  .lookupIntro { grid-column: 1 / -1; }
+  .periodField { grid-column: 1; }
+  .lookup > button { grid-column: 2; align-self: end; }
+}
+@media (max-width: 460px) {
+  .lookup { grid-template-columns: 1fr; }
+  .lookupIntro, .periodField, .lookup > button { grid-column: 1; }
+  .slip { align-items: flex-start; flex-wrap: wrap; }
+  .slipCopy { align-self: center; }
+  .slip > button { width: 100%; }
+}

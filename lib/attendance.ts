@@ -33,3 +33,5 @@ export function monthMinutes(day:string,start:string,end:string,period:string,br
  // Allocate net minutes across boundaries without losing or duplicating a minute.
  return Math.max(0,Math.floor(elapsed(to)*net/gross)-Math.floor(elapsed(from)*net/gross));
 }
+
+export function findOpenAttendance<T extends {end:string|null}>(rows:T[]){return rows.find(row=>!row.end)}

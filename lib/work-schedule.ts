@@ -21,3 +21,6 @@ export function scheduleCapacityAllows(capacity:number|null,participants:Iterabl
 export function validScheduleCapacity(value:unknown):value is number{return typeof value==='number'&&Number.isInteger(value)&&value>=0&&value<=10000}
 
 export function canChangeSchedule(ownerAdmin:boolean,isOwner:boolean,locked:boolean){return ownerAdmin||(isOwner&&!locked)}
+
+export function canReopenSchedule(ownerAdmin:boolean){return ownerAdmin}
+export function registrationDayPassed(day:string,currentTime=new Date()){return day<localDay(currentTime)}

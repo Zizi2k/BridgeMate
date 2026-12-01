@@ -1,0 +1,38 @@
+.camera {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-height: 100svh;
+  background: #101211;
+  color: #f5f5f2;
+  padding: env(safe-area-inset-top) 1rem env(safe-area-inset-bottom);
+}
+
+.header { display: grid; grid-template-columns: 3rem 1fr 3rem; align-items: center; min-height: 3.5rem; text-align: center; font-weight: 700; }
+.header button { display: grid; width: 2.65rem; height: 2.65rem; place-items: center; border: 1px solid rgb(255 255 255 / 18%); border-radius: 50%; background: rgb(255 255 255 / 8%); color: inherit; font-size: 1.2rem; }
+.live { display: flex; align-items: center; justify-content: flex-end; gap: .35rem; color: #c9d6cb; font-size: .66rem; letter-spacing: .08em; }
+.live i { width: .45rem; height: .45rem; border-radius: 50%; background: #d77878; }
+.preview { position: relative; display: grid; min-height: 0; place-items: center; overflow: hidden; border-radius: 1.3rem; background: #202321; }
+.preview video { width: 100%; height: 100%; object-fit: cover; }
+.stampOverlay { position: absolute; z-index: 2; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.previewImage { background: #080a09; }
+.photo { display: block; width: 100%; height: 100%; object-fit: contain; }
+.guide { position: absolute; z-index: 1; inset: 9% 8%; border: 1px solid rgb(255 255 255 / 23%); border-radius: 1rem; pointer-events: none; }
+.cameraError { position: absolute; z-index: 4; inset: auto 1rem 1rem; padding: .8rem 1rem; border: 1px solid rgb(255 255 255 / 18%); border-radius: .8rem; background: rgb(15 18 16 / 82%); color: #fff; font-size: .85rem; text-align: center; }
+.controls { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(6rem, 7rem) minmax(0, 1fr); align-items: center; justify-items: center; gap: .75rem; padding: 1.15rem .5rem .8rem; }
+.sideControl { display: grid; max-width: 5.4rem; justify-items: center; gap: .3rem; color: #d1d4d0; font-size: .68rem; line-height: 1.25; text-align: center; }
+.sideControl svg { font-size: 1.35rem; }
+.shutter { display: grid; width: 100%; justify-items: center; gap: .25rem; padding: 0; border: 0; background: transparent; }
+.shutterCircle { display: grid; width: 4.5rem; height: 4.5rem; place-items: center; border: .24rem solid #f5f5f2; border-radius: 50%; background: var(--primary); color: var(--primary-foreground, #151715); box-shadow: 0 0 0 .24rem color-mix(in srgb, var(--primary) 36%, transparent), 0 .35rem 1.1rem rgb(0 0 0 / 35%); font-size: 1.4rem; transition: transform .18s ease, box-shadow .18s ease; }
+.shutterLabel { color: #fff; font-size: .65rem; font-weight: 800; letter-spacing: .06em; line-height: 1.2; text-shadow: 0 .1rem .35rem rgb(0 0 0 / 75%); text-transform: uppercase; }
+.confirm .shutterCircle { background: #a9d3b2; color: #142019; }
+.shutter:active .shutterCircle { transform: scale(.92); }
+.shutter:focus-visible .shutterCircle { outline: .2rem solid #fff; outline-offset: .18rem; }
+.shutter:disabled { opacity: .5; }
+.status, .error { position: absolute; inset: auto 0 -.2rem; margin: 0; text-align: center; font-size: .8rem; }
+.error { color: #ffb7b7; }
+.status { color: #c9d6cb; }
+
+@media (min-width: 701px) { .camera { display: none; } }

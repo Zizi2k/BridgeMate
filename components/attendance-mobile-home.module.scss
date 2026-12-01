@@ -1,0 +1,18 @@
+.home { display: grid; min-height: 100svh; align-content: start; gap: 1rem; padding: max(1rem, env(safe-area-inset-top)) 1rem calc(6rem + env(safe-area-inset-bottom)); background: var(--background); color: var(--text); }
+.home header { display: flex; align-items: center; justify-content: space-between; min-height: 2.8rem; }
+.brand { display: flex; align-items: center; gap: .5rem; color: var(--heading); font-size: .95rem; font-weight: 750; }
+.brand svg { color: var(--primary); }
+.department { max-width: 55%; overflow: hidden; color: var(--muted); font-size: .72rem; text-overflow: ellipsis; white-space: nowrap; }
+.statusCard { display: grid; gap: .85rem; padding: 1.3rem; border: 1px solid var(--border); border-radius: 1.1rem; background: var(--surface); }
+.eyebrow { color: var(--primary); font-size: .62rem; font-weight: 750; letter-spacing: .14em; }
+.state { display: inline-flex; align-items: center; gap: .45rem; width: fit-content; padding: .35rem .6rem; border: 1px solid var(--border); border-radius: 2rem; color: var(--muted); font-size: .62rem; font-weight: 750; letter-spacing: .08em; }
+.state i { width: .42rem; height: .42rem; border-radius: 50%; background: var(--muted); }
+.open { border-color: color-mix(in srgb, #7ca98d 45%, var(--border)); background: color-mix(in srgb, #7ca98d 10%, var(--surface)); color: #7ca98d; }
+.open i { background: #7ca98d; }
+.statusCard h1 { margin: 0; color: var(--heading); font-size: 1.7rem; letter-spacing: -.04em; }
+.statusCard p { margin: -.35rem 0 .15rem; color: var(--muted); font-size: .84rem; line-height: 1.55; }
+.statusCard button { width: 100%; min-height: 3.2rem; gap: .55rem; }
+.hint { display: flex; align-items: flex-start; gap: .65rem; padding: .9rem; border: 1px solid color-mix(in srgb, var(--primary) 24%, var(--border)); border-radius: .85rem; background: color-mix(in srgb, var(--primary) 7%, var(--surface)); }
+.hint > svg { flex: 0 0 auto; margin-top: .1rem; color: var(--primary); }
+.hint p { margin: 0; color: var(--muted); font-size: .75rem; line-height: 1.55; }
+.hint strong, .hint b { color: var(--heading); }

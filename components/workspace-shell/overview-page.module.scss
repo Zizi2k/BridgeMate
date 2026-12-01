@@ -1,0 +1,76 @@
+.heading {
+  align-items: flex-end;
+  margin: 0.5rem 0 1.4rem;
+}
+
+.heading h1 {
+  margin: 0.45rem 0 0.3rem;
+  color: var(--heading);
+  font-size: clamp(1.8rem, 3vw, 2.35rem);
+  font-weight: 650;
+  letter-spacing: -0.055em;
+  line-height: 1.15;
+}
+
+.greetingIcon {
+  display: inline-block;
+  width: 0.85em;
+  height: 0.85em;
+  margin-left: 0.18em;
+  color: var(--primary);
+  vertical-align: -0.04em;
+}
+
+.heading :global(.eyebrow) {
+  color: var(--primary);
+  font-size: 0.62rem;
+  font-weight: 650;
+  letter-spacing: 0.14em;
+}
+
+.heading p {
+  max-width: 40rem;
+  margin-top: 0.55rem;
+  color: var(--muted-foreground);
+  font-size: 0.83rem;
+  line-height: 1.6;
+}
+
+.heading > button {
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border-radius: 0.8rem;
+  font-size: 0.76rem;
+}
+
+.heading > button:global(.primary) {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  box-shadow: 0 0.35rem 1rem color-mix(in srgb, var(--primary) 18%, transparent);
+}
+
+.heading > button:global(.primary):hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+@media (max-width: 40rem) {
+  .heading {
+    align-items: flex-start;
+    margin: 0.35rem 0 1.1rem;
+  }
+
+  .heading h1 {
+    font-size: 1.65rem;
+  }
+
+  .heading p {
+    font-size: 0.72rem;
+  }
+
+  .heading > button {
+    min-height: 2.5rem;
+    padding: 0 0.65rem;
+    white-space: nowrap;
+  }
+}

@@ -1,0 +1,830 @@
+.grid {
+  min-width: 0;
+}
+
+/* Dedicated task board page: clearer hierarchy, denser controls, and stronger lane separation. */
+.board :global(.board-section) {
+  position: relative;
+  padding: clamp(1rem, 2vw, 1.7rem);
+  border-radius: 1.25rem;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--primary) 3%, var(--surface)), var(--surface) 42%);
+  box-shadow: 0 1rem 2.5rem #0000000b;
+}
+
+.board :global(.section-title) {
+  align-items: center;
+  margin-bottom: 1.25rem;
+}
+
+.board :global(.section-title h2) {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+  font-size: clamp(1.1rem, 1.5vw, 1.45rem);
+}
+
+.board :global(.section-title .count) {
+  min-width: 1.8rem;
+  height: 1.8rem;
+  font-size: .72rem;
+}
+
+.board :global(.section-title .text-button) {
+  min-height: 2.35rem;
+  padding: .45rem .75rem;
+  border: 1px solid color-mix(in srgb, var(--primary) 30%, var(--border));
+  border-radius: .7rem;
+  background: color-mix(in srgb, var(--primary) 7%, var(--surface));
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+.board :global(.section-title .text-button:hover) {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 13%, var(--surface));
+}
+
+.board :global(.board-toolbar) {
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  margin-bottom: 1.1rem;
+  padding: .65rem;
+  border: 1px solid var(--border);
+  border-radius: .95rem;
+  background: color-mix(in srgb, var(--bg) 75%, var(--surface));
+}
+
+.board :global(.tabs) { background: transparent; border-color: transparent; }
+.board :global(.tabs button) { min-height: 2.45rem; }
+.board :global(.tabs button.active) { box-shadow: 0 .15rem .5rem color-mix(in srgb, var(--primary) 12%, transparent); }
+.board :global(.search-box) { min-height: 2.55rem; border: 1px solid var(--border); }
+.board :global(.search-box:focus-within) { border-color: color-mix(in srgb, var(--primary) 65%, var(--border)); box-shadow: 0 0 0 .18rem color-mix(in srgb, var(--primary) 13%, transparent); }
+
+.board :global(.kanban) {
+  align-items: stretch;
+  gap: .9rem;
+}
+
+.board :global(.kanban-column),
+.board :global(.kanban-column.todo),
+.board :global(.kanban-column.progress),
+.board :global(.kanban-column.done) {
+  min-height: 30rem;
+  padding: .85rem;
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--primary) 3%, var(--bg));
+}
+
+.board :global(.column-title) {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  margin: -.15rem -.1rem .1rem;
+  padding: .4rem .25rem .8rem;
+  background: color-mix(in srgb, var(--primary) 3%, var(--bg));
+}
+
+.board :global(.column-title > span) { font-weight: 650; }
+.board :global(.column-title b) { min-width: 1.55rem; padding: .16rem .4rem; }
+.board :global(.column-content) { min-height: 23rem; }
+
+.board :global(.task-card) {
+  position: relative;
+  padding: 1rem;
+  border-radius: .9rem;
+  box-shadow: 0 .2rem .8rem #00000009;
+}
+
+.board :global(.task-card h3) { font-size: .86rem; }
+.board :global(.task-card > p) { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+.board :global(.task-list > button) { min-height: 4rem; }
+.board :global(.add-task) { margin-top: .2rem; }
+
+@media (max-width: 56rem) {
+  .board :global(.kanban) { grid-template-columns: repeat(3, minmax(15rem, 1fr)); overflow-x: auto; padding-bottom: .5rem; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--primary) 48%, var(--border)) var(--surface); }
+  .board :global(.kanban::-webkit-scrollbar) { height: .55rem; }
+  .board :global(.kanban::-webkit-scrollbar-thumb) { border-radius: 999px; background: color-mix(in srgb, var(--primary) 48%, var(--border)); }
+  .board :global(.kanban-column), .board :global(.kanban-column.todo), .board :global(.kanban-column.progress), .board :global(.kanban-column.done) { min-height: 23rem; }
+}
+
+@media (max-width: 40rem) {
+  .board :global(.board-section) { padding: .8rem; border-radius: .95rem; }
+  .board :global(.section-title) { align-items: flex-start; }
+  .board :global(.section-title .text-button) { flex: none; font-size: .67rem; }
+  .board :global(.board-toolbar) { padding: .45rem; }
+  .board :global(.tabs) { justify-content: stretch; }
+  .board :global(.tabs button) { flex: 1; }
+  .board :global(.kanban) { grid-template-columns: repeat(3, minmax(82vw, 1fr)); gap: .65rem; scroll-snap-type: x mandatory; }
+  .board :global(.kanban-column) { scroll-snap-align: start; }
+  .board :global(.task-list > button) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
+  .board :global(.task-list > button strong) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+
+.board:global(.workspace-grid) {
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 1.25rem;
+}
+
+.board :global(.board-section) {
+  min-width: 0;
+  padding: 1.35rem;
+  border: 1px solid var(--border);
+  border-radius: 1.1rem;
+  background: var(--surface);
+}
+
+.board :global(.section-title) {
+  min-height: auto;
+  margin-bottom: 1.1rem;
+}
+
+.board :global(.section-title h2) {
+  color: var(--heading);
+  font-size: 1.15rem;
+  letter-spacing: -0.03em;
+}
+
+.board :global(.section-title .count) {
+  min-width: 1.55rem;
+  height: 1.55rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 8%, var(--surface));
+  color: var(--primary);
+}
+
+.board :global(.section-title .text-button) {
+  color: var(--primary);
+  font-size: 0.75rem;
+}
+
+.board :global(.board-toolbar) {
+  gap: 0.8rem;
+  margin-bottom: 1rem;
+}
+
+.board :global(.tabs) {
+  gap: 0.2rem;
+  padding: 0.22rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--bg);
+}
+
+.board :global(.tabs button) {
+  min-height: 2.3rem;
+  padding: 0.55rem 0.85rem;
+  border-radius: 0.55rem;
+  color: var(--muted-foreground);
+  font-size: 0.72rem;
+  font-weight: 550;
+}
+
+.board :global(.tabs button.active) {
+  background: color-mix(in srgb, var(--primary) 12%, var(--surface));
+  color: var(--primary);
+}
+
+.board :global(.search-box) {
+  min-height: 2.6rem;
+  border-radius: 0.75rem;
+  background: var(--bg);
+}
+
+.board :global(.search-box input) {
+  width: 12rem;
+  font-size: 0.75rem;
+}
+
+.board :global(.toolbar-right > .icon-btn) {
+  width: 2.6rem;
+  height: 2.6rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+}
+
+.board :global(.kanban) {
+  align-items: start;
+  gap: 0.85rem;
+}
+
+.board :global(.kanban-column),
+.board :global(.kanban-column.todo),
+.board :global(.kanban-column.progress),
+.board :global(.kanban-column.done) {
+  min-width: 0;
+  min-height: 24rem;
+  padding: 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 0.95rem;
+  background: color-mix(in srgb, var(--primary) 3%, var(--bg));
+}
+
+.board :global(.column-title) {
+  padding: 0 0.15rem 0.85rem;
+  color: var(--heading);
+  font-size: 0.8rem;
+}
+
+.board :global(.column-title > span) {
+  gap: 0.55rem;
+}
+
+.board :global(.column-title i),
+.board :global(.kanban-column.progress .column-title i),
+.board :global(.kanban-column.done .column-title i) {
+  width: 0.5rem;
+  height: 0.5rem;
+  background: var(--primary);
+  box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--primary) 14%, transparent);
+}
+
+.board :global(.column-title b) {
+  min-width: 1.35rem;
+  padding: 0.12rem 0.35rem;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted-foreground);
+  font-size: 0.65rem;
+  text-align: center;
+}
+
+.board :global(.column-title button) {
+  display: grid;
+  width: 1.85rem;
+  height: 1.85rem;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  background: var(--surface);
+  color: var(--primary);
+}
+
+.board :global(.column-content) {
+  display: grid;
+  align-content: start;
+  gap: 0.65rem;
+}
+
+.board :global(.task-card) {
+  margin: 0;
+  padding: 0.95rem;
+  border: 1px solid var(--border);
+  border-radius: 0.8rem;
+  background: var(--surface);
+  box-shadow: 0 0.2rem 0.65rem #00000008;
+  transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.board :global(.task-card:hover) {
+  transform: translateY(-0.12rem);
+  border-color: color-mix(in srgb, var(--primary) 38%, var(--border));
+  box-shadow: 0 0.65rem 1.5rem color-mix(in srgb, var(--primary) 10%, transparent);
+}
+
+.board :global(.task-top) {
+  color: var(--muted-foreground);
+}
+
+.board :global(.task-card h3) {
+  margin: 0.8rem 0 0.4rem;
+  color: var(--heading);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.board :global(.task-card > p) {
+  color: var(--muted-foreground);
+  font-size: 0.72rem;
+  line-height: 1.6;
+}
+
+.board :global(.priority),
+.board :global(.priority.high),
+.board :global(.priority.low),
+.board :global(.under-label),
+.board :global(.under-label.confirmed),
+.board :global(.under-label.submitted),
+.board :global(.under-label.clarify) {
+  border: 1px solid color-mix(in srgb, var(--primary) 23%, var(--border));
+  background: color-mix(in srgb, var(--primary) 10%, var(--surface));
+  color: var(--primary);
+}
+
+.board :global(.priority) {
+  padding: 0.28rem 0.48rem;
+  border-radius: 999px;
+  font-size: 0.62rem;
+}
+
+.board :global(.under-label) {
+  margin-top: 0.75rem;
+  padding: 0.3rem 0.48rem;
+  border-radius: 999px;
+  font-size: 0.62rem;
+}
+
+.board :global(.task-bottom) {
+  gap: 0.5rem;
+  margin-top: 0.8rem;
+  padding-top: 0.7rem;
+  border-color: var(--border);
+  color: var(--muted-foreground);
+  font-size: 0.65rem;
+}
+
+.board :global(.task-person) {
+  color: var(--text);
+}
+
+.board :global(.task-person .avatar) {
+  border-color: var(--surface);
+  background: color-mix(in srgb, var(--primary) 14%, var(--surface));
+  color: var(--primary);
+}
+
+.board :global(.add-task) {
+  min-height: 2.5rem;
+  border: 1px dashed color-mix(in srgb, var(--primary) 35%, var(--border));
+  border-radius: 0.75rem;
+  background: transparent;
+  color: var(--primary);
+  font-size: 0.72rem;
+}
+
+.board :global(.add-task:hover) {
+  background: color-mix(in srgb, var(--primary) 8%, var(--surface));
+}
+
+.board :global(.empty-column) {
+  padding: 1rem 0.4rem;
+  border: 1px dashed var(--border);
+  border-radius: 0.7rem;
+  color: var(--muted-foreground);
+  font-size: 0.7rem;
+}
+
+.board :global(.task-list) {
+  overflow: hidden;
+  border-color: var(--border);
+  border-radius: 0.9rem;
+  background: var(--surface);
+}
+
+.board :global(.task-list > button) {
+  min-height: 3.5rem;
+  gap: 0.85rem;
+  padding: 0.75rem 1rem;
+  border-color: var(--border);
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+.board :global(.task-list > button:hover) {
+  background: color-mix(in srgb, var(--primary) 6%, var(--surface));
+}
+
+.board :global(.task-list strong) {
+  color: var(--heading);
+  font-size: 0.8rem;
+}
+
+.board :global(.status-dot),
+.board :global(.status-dot.progress),
+.board :global(.status-dot.done) {
+  background: var(--primary);
+}
+
+@media (max-width: 56rem) {
+  .board :global(.kanban-column),
+  .board :global(.kanban-column.todo),
+  .board :global(.kanban-column.progress),
+  .board :global(.kanban-column.done) {
+    min-height: 18rem;
+    padding: 0.7rem;
+  }
+}
+
+@media (max-width: 40rem) {
+  .board :global(.board-section) {
+    padding: 0.85rem;
+  }
+
+  .board :global(.board-toolbar) {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .board :global(.toolbar-right) {
+    width: 100%;
+  }
+
+  .board :global(.search-box) {
+    flex: 1;
+  }
+
+  .board :global(.search-box input) {
+    width: 100%;
+  }
+
+  .board :global(.kanban) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .board :global(.kanban-column),
+  .board :global(.kanban-column.todo),
+  .board :global(.kanban-column.progress),
+  .board :global(.kanban-column.done) {
+    min-height: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board :global(.task-card) {
+    transition: none;
+  }
+}
+
+.overview:global(.workspace-grid) {
+  grid-template-columns: minmax(0, 1fr) minmax(16rem, 19rem);
+  align-items: start;
+  gap: 1rem;
+}
+
+.overview :global(.board-section) {
+  min-width: 0;
+  padding: 1.2rem;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--surface);
+}
+
+.overview :global(.section-title) {
+  min-height: auto;
+  margin-bottom: 1rem;
+}
+
+.overview :global(.section-title h2) {
+  color: var(--heading);
+  font-size: 1rem;
+  letter-spacing: -0.02em;
+}
+
+.overview :global(.section-title .count) {
+  min-width: 1.5rem;
+  height: 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--muted-foreground);
+}
+
+.overview :global(.section-title .text-button) {
+  color: var(--primary);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.overview :global(.board-toolbar) {
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+}
+
+.overview :global(.tabs) {
+  gap: 0.2rem;
+  padding: 0.2rem;
+  border: 1px solid var(--border);
+  border-radius: 0.7rem;
+  background: var(--bg);
+}
+
+.overview :global(.tabs button) {
+  padding: 0.5rem 0.7rem;
+  border-radius: 0.5rem;
+  color: var(--muted-foreground);
+  font-size: 0.68rem;
+  font-weight: 550;
+}
+
+.overview :global(.tabs button.active) {
+  background: var(--surface);
+  color: var(--primary);
+  box-shadow: 0 1px 3px #00000012;
+}
+
+.overview :global(.toolbar-right) {
+  gap: 0.4rem;
+}
+
+.overview :global(.search-box) {
+  min-height: 2.35rem;
+  border-radius: 0.65rem;
+  background: var(--bg);
+}
+
+.overview :global(.search-box input) {
+  width: 8rem;
+  font-size: 0.68rem;
+}
+
+.overview :global(.toolbar-right > .icon-btn) {
+  width: 2.35rem;
+  height: 2.35rem;
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+  color: var(--muted-foreground);
+}
+
+.overview :global(.kanban) {
+  gap: 0.65rem;
+}
+
+.overview :global(.kanban-column) {
+  min-width: 0;
+  min-height: 14rem;
+  padding: 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 0.8rem;
+  background: color-mix(in srgb, var(--surface) 80%, var(--bg));
+}
+
+.overview :global(.kanban-column.todo),
+.overview :global(.kanban-column.progress),
+.overview :global(.kanban-column.done) {
+  background: color-mix(in srgb, var(--primary) 3%, var(--bg));
+}
+
+.overview :global(.column-title) {
+  padding: 0 0.1rem 0.7rem;
+  color: var(--heading);
+  font-size: 0.7rem;
+}
+
+.overview :global(.column-title > span) {
+  gap: 0.45rem;
+}
+
+.overview :global(.column-title b) {
+  background: var(--surface);
+  color: var(--muted-foreground);
+}
+
+.overview :global(.column-title button) {
+  color: var(--muted-foreground);
+}
+
+.overview :global(.column-title i),
+.overview :global(.kanban-column.progress .column-title i),
+.overview :global(.kanban-column.done .column-title i) {
+  background: var(--primary);
+}
+
+.overview :global(.task-card) {
+  padding: 0.8rem;
+  border-color: var(--border);
+  border-radius: 0.7rem;
+  background: var(--surface);
+}
+
+.overview :global(.task-card:hover) {
+  border-color: color-mix(in srgb, var(--primary) 38%, var(--border));
+  box-shadow: 0 0.4rem 1.2rem color-mix(in srgb, var(--primary) 9%, transparent);
+}
+
+.overview :global(.task-card h3) {
+  color: var(--heading);
+  font-size: 0.74rem;
+  line-height: 1.5;
+}
+
+.overview :global(.task-card > p) {
+  color: var(--muted-foreground);
+  font-size: 0.65rem;
+  line-height: 1.55;
+}
+
+.overview :global(.task-card .priority),
+.overview :global(.task-card .priority.high),
+.overview :global(.task-card .priority.low),
+.overview :global(.task-card .under-label),
+.overview :global(.task-card .under-label.confirmed),
+.overview :global(.task-card .under-label.submitted),
+.overview :global(.task-card .under-label.clarify) {
+  border: 1px solid color-mix(in srgb, var(--primary) 24%, var(--border));
+  background: color-mix(in srgb, var(--primary) 11%, var(--surface));
+  color: var(--primary);
+}
+
+.overview :global(.task-card .task-person .avatar) {
+  border-color: var(--surface);
+  background: color-mix(in srgb, var(--primary) 15%, var(--surface));
+  color: var(--primary);
+}
+
+.overview :global(.task-bottom) {
+  border-color: var(--border);
+  color: var(--muted-foreground);
+}
+
+.overview :global(.add-task) {
+  min-height: 2.3rem;
+  border-color: color-mix(in srgb, var(--primary) 30%, var(--border));
+  border-radius: 0.65rem;
+  background: transparent;
+  color: var(--primary);
+  font-size: 0.68rem;
+}
+
+.overview :global(.add-task:hover) {
+  background: color-mix(in srgb, var(--primary) 8%, var(--surface));
+}
+
+.overview :global(.right-rail) {
+  display: grid;
+  gap: 0.8rem;
+  padding: 0;
+}
+
+.overview :global(.phrase-spot),
+.overview :global(.review-card) {
+  margin: 0;
+  padding: 1.05rem;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--surface);
+}
+
+.overview :global(.phrase-spot) {
+  background: color-mix(in srgb, var(--primary) 7%, var(--surface));
+}
+
+.overview :global(.phrase-spot .section-title h2) {
+  font-size: 0.8rem;
+}
+
+.overview :global(.phrase-spot .section-title > svg),
+.overview :global(.phrase-spot .spark) {
+  color: var(--primary);
+}
+
+.overview :global(.phrase-spot .eyebrow) {
+  color: var(--primary);
+  font-size: 0.55rem;
+}
+
+.overview :global(.phrase-spot blockquote) {
+  margin: 0.7rem 0 0.35rem;
+  color: var(--heading);
+  font-size: 1rem;
+  line-height: 1.55;
+}
+
+.overview :global(.phrase-spot > p) {
+  color: var(--muted-foreground);
+  font-size: 0.68rem;
+  line-height: 1.55;
+}
+
+.overview :global(.phrase-spot .btn.full) {
+  min-height: 2.4rem;
+  margin-top: 0.8rem;
+  border-color: var(--primary);
+  border-radius: 0.7rem;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 0.7rem;
+}
+
+.overview :global(.phrase-spot > .text-button) {
+  margin: 0.75rem auto 0;
+  color: var(--primary);
+  font-size: 0.68rem;
+}
+
+.overview :global(.review-card .section-title h2) {
+  font-size: 0.8rem;
+}
+
+.overview :global(.review-card > p) {
+  color: var(--muted-foreground);
+  font-size: 0.68rem;
+}
+
+.overview :global(.review-empty) {
+  padding: 1rem 0.3rem 0.2rem;
+}
+
+.overview :global(.circle-check) {
+  background: color-mix(in srgb, var(--primary) 12%, var(--surface));
+  color: var(--primary);
+}
+
+.overview :global(.review-card .section-title > svg) {
+  color: var(--primary);
+}
+
+.overview :global(.review-empty > strong) {
+  color: var(--heading);
+  font-size: 0.72rem;
+}
+
+.overview :global(.review-empty > p) {
+  color: var(--muted-foreground);
+  font-size: 0.64rem;
+}
+
+.overview :global(.review-item) {
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--border);
+}
+
+.overview :global(.review-item strong) {
+  color: var(--heading);
+  font-size: 0.68rem;
+}
+
+.overview :global(.review-item small) {
+  color: var(--muted-foreground);
+}
+
+.overview :global(.gentle-note) {
+  gap: 0.65rem;
+  padding: 0.25rem 0.4rem;
+  color: var(--muted-foreground);
+}
+
+.overview :global(.gentle-note p) {
+  font-size: 0.65rem;
+  line-height: 1.55;
+}
+
+@media (max-width: 75rem) {
+  .overview:global(.workspace-grid) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .overview :global(.right-rail) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .overview :global(.gentle-note) {
+    display: none;
+  }
+}
+
+@media (max-width: 56rem) {
+  .overview :global(.kanban-column) {
+    padding: 0.55rem;
+  }
+
+  .overview :global(.task-card) {
+    padding: 0.65rem;
+  }
+}
+
+@media (max-width: 40rem) {
+  .overview :global(.board-section) {
+    padding: 0.85rem;
+  }
+
+  .overview :global(.board-toolbar) {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .overview :global(.toolbar-right) {
+    width: 100%;
+  }
+
+  .overview :global(.search-box) {
+    flex: 1;
+  }
+
+  .overview :global(.search-box input) {
+    width: 100%;
+  }
+
+  .overview :global(.kanban) {
+    gap: 0.65rem;
+  }
+
+  .overview :global(.kanban-column) {
+    min-height: 0;
+    padding: 0.75rem;
+  }
+
+  .overview :global(.task-card) {
+    padding: 0.85rem;
+  }
+
+  .overview :global(.right-rail) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overview :global(.task-card) {
+    transition: none;
+  }
+}

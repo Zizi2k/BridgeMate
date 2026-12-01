@@ -1,0 +1,33 @@
+.input {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.65rem 0.8rem;
+  border: 0.0625rem solid var(--input);
+  border-radius: 0.75rem;
+  outline: none;
+  color: var(--foreground);
+  background: var(--surface);
+  font: inherit;
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+
+  &::placeholder {
+    color: var(--muted-foreground);
+    opacity: 1;
+  }
+
+  &:focus-visible {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    background: var(--soft);
+    opacity: 0.68;
+  }
+
+  &[aria-invalid='true'] {
+    border-color: var(--destructive);
+  }
+}
