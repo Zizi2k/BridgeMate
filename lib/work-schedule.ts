@@ -24,3 +24,12 @@ export function canChangeSchedule(ownerAdmin:boolean,isOwner:boolean,locked:bool
 
 export function canReopenSchedule(ownerAdmin:boolean){return ownerAdmin}
 export function registrationDayPassed(day:string,currentTime=new Date()){return day<localDay(currentTime)}
+
+export function canDeleteSchedule(ownerAdmin:boolean,departmentManager:boolean,sameDepartment:boolean,isOwner:boolean,locked:boolean,startsInFuture:boolean){
+ return ownerAdmin||departmentManager&&sameDepartment||isOwner&&!locked&&startsInFuture;
+}
+export function scheduleLocationInput(body:Record<string,unknown>){
+ const name=typeof body.name==='string'?body.name.trim():'',address=typeof body.address==='string'?body.address.trim():'';
+ if(!name||name.length>120||address.length>500)throw Error('INVALID_LOCATION');
+ return {name,address};
+}

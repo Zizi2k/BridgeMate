@@ -9,6 +9,7 @@ import styles from './weekly-schedule.module.scss';
 
 type ScheduleForm = { id?: string; day: string; start: string; end: string; overnight: boolean; breakHours: number; note: string };
 type Props = {
+  locationName:string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   editing: any;
@@ -22,7 +23,7 @@ type Props = {
   onSave: (event: FormEvent<HTMLFormElement>) => void;
 };
 
-function ScheduleRegistrationDialog({ open, onOpenChange, editing, form, onChange, busy, noSeat, timePassed, message, lang, onSave }: Props) {
+function ScheduleRegistrationDialog({ locationName, open, onOpenChange, editing, form, onChange, busy, noSeat, timePassed, message, lang, onSave }: Props) {
   const t = (en: string, vi: string) => lang === 'vi' ? vi : en;
   const localizedDate = new Intl.DateTimeFormat(lang === 'vi' ? 'vi-VN' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(`${form.day}T12:00:00+07:00`));
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -32,6 +33,7 @@ function ScheduleRegistrationDialog({ open, onOpenChange, editing, form, onChang
     <DialogPortal><DialogBackdrop/><DialogPopup className={styles.formModal}>
       <header className={styles.modalHeader}><div><DialogTitle>{editing ? t('Edit shift', 'Sửa ca làm') : t('Register a shift', 'Đăng ký ca làm')}</DialogTitle><DialogDescription>{editing?.employeeName || t('Set the day and working hours for this week.', 'Chọn ngày và khung giờ làm việc trong tuần.')}</DialogDescription></div><DialogClose render={<Button type="button" variant="ghost" size="icon" className={styles.closeButton} aria-label={t('Close', 'Đóng')} disabled={busy}><AppIcon name="x"/></Button>}/></header>
       <form className={styles.scheduleForm} onSubmit={onSave}>
+        <p>{t('Work location','Địa điểm làm việc')}: <strong>{locationName}</strong></p>
         {message && <p className={styles.formMessage} role="alert">{message}</p>}
         <div className={styles.scheduleDayCard}><AppIcon name="calendar-days"/><span><small>{t('Work date', 'Ngày làm')}</small><strong>{localizedDate}</strong></span></div>
         <div className={styles.formGrid}>

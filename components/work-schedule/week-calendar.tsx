@@ -19,6 +19,7 @@ type WeekCalendarProps = {
   viewerId: string;
   onRegister: (day: string) => void;
   canEdit: (row: any) => boolean;
+  canDelete:(row:any)=>boolean;
   onEdit: (row: any) => void;
   onDelete: (row: any) => void;
 };
@@ -35,7 +36,7 @@ function time(value: string) {
   return new Date(Date.parse(value) + 7 * 60 * 60 * 1000).toISOString().slice(11, 16);
 }
 
-function ScheduleEntry({ row, lang, canEdit, isOwn, onEdit, onDelete }: { row: any; lang: string; canEdit: boolean; isOwn: boolean; onEdit: () => void; onDelete: () => void }) {
+function ScheduleEntry({ row, lang, canEdit, canDelete, isOwn, onEdit, onDelete }: { row: any; lang: string; canEdit: boolean; canDelete:boolean; isOwn: boolean; onEdit: () => void; onDelete: () => void }) {
   const t = (en: string, vi: string) => lang === 'vi' ? vi : en;
   return <article className={`${styles.entry} ${isOwn ? styles.entryRegistered : ''}`}>
     <div className={styles.entryTime}><AppIcon name="calendar-days"/>{time(row.start)}–{time(row.end)}{row.overnight && <small>{t('+1 day', '+1 ngày')}</small>}</div>
@@ -43,11 +44,11 @@ function ScheduleEntry({ row, lang, canEdit, isOwn, onEdit, onDelete }: { row: a
     {row.employeeCode && <span className={styles.entryMeta}>{row.employeeCode}</span>}
     {!row.preview && <span className={styles.entryMeta}>{t('Break', 'Nghỉ')}: {row.breakMinutes} {t('min', 'phút')}</span>}
     {row.note && <p className={styles.entryNote}>{row.note}</p>}
-    {canEdit && <div className={styles.entryActions}><Button type="button" variant="outline" size="small" onClick={onEdit}>{t('Edit', 'Sửa')}</Button><Button type="button" variant="outline" size="small" onClick={onDelete}>{t('Delete', 'Xóa')}</Button></div>}
+    {(canEdit||canDelete) && <div className={styles.entryActions}>{canEdit&&<Button type="button" variant="outline" size="small" onClick={onEdit}>{t('Edit', 'Sửa')}</Button>}{canDelete&&<Button type="button" variant="outline" size="small" onClick={onDelete}>{t('Delete', 'Xóa')}</Button>}</div>}
   </article>;
 }
 
-function WeekCalendar({ periodLabel, days, rows, lang, canViewDepartment, selectedDay, viewerId, dayState, hours, employeeCount, registeredEmployeeCount, onRegister, canEdit, onEdit, onDelete }: WeekCalendarProps) {
+function WeekCalendar({ periodLabel, days, rows, lang, canViewDepartment, selectedDay, viewerId, dayState, hours, employeeCount, registeredEmployeeCount, onRegister, canEdit, canDelete, onEdit, onDelete }: WeekCalendarProps) {
   const t = (en: string, vi: string) => lang === 'vi' ? vi : en;
   const labels: Record<string, string> = {
     today: t('Today', 'Hôm nay'),
@@ -78,7 +79,7 @@ function WeekCalendar({ periodLabel, days, rows, lang, canViewDepartment, select
             <strong className={styles.dayNumber}>{info.number}</strong>
             <span className={styles.capacity}>{state.capacity === undefined ? state.label : `${Math.max(0, state.capacity - (state.registered ?? 0))}/${state.capacity} ${labels.remaining}`}</span>
           </header>
-          {dayRows.length ? <div className={styles.entries}>{dayRows.map(row => <ScheduleEntry key={row.id} row={row} lang={lang} canEdit={canEdit(row)} isOwn={row.userId === viewerId} onEdit={() => onEdit(row)} onDelete={() => onDelete(row)}/>)}</div> : <div className={styles.emptyDay}>{labels.noTasks}</div>}
+          {dayRows.length ? <div className={styles.entries}>{dayRows.map(row => <ScheduleEntry key={row.id} row={row} lang={lang} canEdit={canEdit(row)} canDelete={canDelete(row)} isOwn={row.userId === viewerId} onEdit={() => onEdit(row)} onDelete={() => onDelete(row)}/>)}</div> : <div className={styles.emptyDay}>{labels.noTasks}</div>}
           {!state.registeredByViewer && <Button type="button" variant="outline" className={styles.registerButton} disabled={!state.allowed} aria-disabled={!state.allowed} onClick={() => onRegister(day)}>
             <AppIcon name={state.allowed ? 'plus' : 'shield-check'}/>{state.allowed ? labels.register : state.buttonLabel || labels.unavailable}
           </Button>}

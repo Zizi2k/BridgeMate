@@ -7,7 +7,7 @@ import {isLayout} from '../../../lib/appearance';
 import {tokenDigest,validVerificationToken} from '../../../lib/email-verification';
 import {shiftRateInput} from '../../../lib/attendance-rates';
 import {attendanceKind,regularAttendanceExists} from '../../../lib/attendance-kind';
-import {scheduleWeek,addScheduleDays,plannedShift,scheduleOverlaps,scheduleCapacityAllows,validScheduleCapacity,canChangeSchedule,canReopenSchedule} from '../../../lib/work-schedule';
+import {scheduleWeek,addScheduleDays,plannedShift,scheduleOverlaps,scheduleCapacityAllows,validScheduleCapacity,canDeleteSchedule,scheduleLocationInput,canChangeSchedule,canReopenSchedule} from '../../../lib/work-schedule';
 import {clockLocation,clockPhoto} from '../../../lib/clock-proof';
 import {readAttendanceXlsx,previewAttendanceImport,IMPORT_MAX_BYTES} from '../../../lib/attendance-import';
 import {buildAttendanceReport} from '../../../lib/attendance-report';
@@ -46,7 +46,7 @@ import {composePhrasebook,validatePhrase,PhraseError} from '../../../lib/phraseb
 import {validateProfile,ProfileError} from '../../../lib/profile';
 import {generateAI,validateAIInput,AIError,getAIConfig} from '../../../lib/ai';
 import {getDb} from '../../../db';
-import {teamLinks,accountBanks,emailVerificationLimits,emailVerifications,users,sessions,teams,members,tasks,understandings,comments,attempts,aiUsage,profiles,phraseEntries,practiceEntries,leaderVotes,taskCollaborators,subtasks,taskCompletions,personalEntries,accountAccess,payrollEntries,moduleApprovals,printSettings,removedAccounts,aptisChallenges,employeeAssignments,attendanceEntries,attendanceAudit,departments,accountDepartments,attendancePhotos,evidenceChangeRequests,salaryPayments,salaryPaymentBatches,attendanceNotifications,passwordRecovery,attendanceImportBatches,workScheduleClosures,workSchedules,workScheduleCapacities,workScheduleCapacityLock} from '../../../db/schema';
+import {teamLinks,accountBanks,emailVerificationLimits,emailVerifications,users,sessions,teams,members,tasks,understandings,comments,attempts,aiUsage,profiles,phraseEntries,practiceEntries,leaderVotes,taskCollaborators,subtasks,taskCompletions,personalEntries,accountAccess,payrollEntries,moduleApprovals,printSettings,removedAccounts,aptisChallenges,employeeAssignments,attendanceEntries,attendanceAudit,departments,accountDepartments,attendancePhotos,evidenceChangeRequests,salaryPayments,salaryPaymentBatches,attendanceNotifications,passwordRecovery,attendanceImportBatches,workScheduleLocations,workScheduleClosures,workSchedules,workScheduleCapacities,workScheduleCapacityLock} from '../../../db/schema';
 import {like,and,or,eq,gt,desc,sql,inArray,isNull} from 'drizzle-orm';
 import {phrases,categories,questions} from '../../../lib/content';
 import {canEdit,taskChanged,scoreAnswers} from '../../../lib/policy';
@@ -427,22 +427,39 @@ async function handle(req:Request){
 
  if(path[0]==='work-schedules'){
   check(!user.demo,'FORBIDDEN',403);
+  if(path[1]==='locations'&&(method==='POST'||method==='PATCH')){
+   check(method==='POST'?path.length===2:path.length===3,'NOT_FOUND',404);
+   check(ownerAdmin||departmentManager,'FORBIDDEN',403);
+   const departmentId=str(body.departmentId,36);check(ownerAdmin||departmentId===currentDepartment?.departmentId,'FORBIDDEN',403);
+   const [department]=await db.select().from(departments).where(and(eq(departments.id,departmentId),eq(departments.active,1)));check(department,'DEPARTMENT_REQUIRED',403);
+   let input:ReturnType<typeof scheduleLocationInput>;try{input=scheduleLocationInput(body)}catch{throw new ApiError('INVALID_LOCATION')}
+   const id=method==='POST'?uid():str(path[2],36);
+   await db.transaction(async tx=>{
+    await tx.select().from(workScheduleCapacityLock).where(eq(workScheduleCapacityLock.id,1)).for('update');
+    const duplicate=await tx.select({id:workScheduleLocations.id}).from(workScheduleLocations).where(and(eq(workScheduleLocations.departmentId,departmentId),eq(workScheduleLocations.name,input.name)));check(!duplicate.some(row=>row.id!==id),'LOCATION_EXISTS',409);
+    const values={departmentId,...input,active:body.active===false?0:1,updatedBy:user.id,updatedAt:now()};
+    if(method==='POST'){check(path.length===2,'NOT_FOUND',404);await tx.insert(workScheduleLocations).values({id,...values})}
+    else{const [row]=await tx.select().from(workScheduleLocations).where(and(eq(workScheduleLocations.id,id),eq(workScheduleLocations.departmentId,departmentId)));check(row,'NOT_FOUND',404);await tx.update(workScheduleLocations).set(values).where(eq(workScheduleLocations.id,id))}
+   });return ok({id});
+  }
   if(method==='GET'&&path.length===1){
    let week:string;try{week=scheduleWeek(url.searchParams.get('week')||localDay())}catch{throw new ApiError('INVALID_WEEK')}
+   const selectedLocation=url.searchParams.has('locationId')?url.searchParams.get('locationId')!:null;
    const requestedDepartment=url.searchParams.get('departmentId')||'';check(ownerAdmin||!requestedDepartment||requestedDepartment===currentDepartment?.departmentId,'FORBIDDEN',403);
    const managerIds=departmentManager?await departmentEmployeeIds():[];
    const roster=await db.select({id:employeeAssignments.userId,code:employeeAssignments.code,name:employeeAssignments.name,departmentId:accountDepartments.departmentId,departmentName:departments.name}).from(employeeAssignments).innerJoin(users,eq(users.id,employeeAssignments.userId)).innerJoin(accountDepartments,and(eq(accountDepartments.userId,users.id),eq(accountDepartments.status,'approved'))).innerJoin(departments,and(eq(departments.id,accountDepartments.departmentId),eq(departments.active,1))).leftJoin(removedAccounts,eq(removedAccounts.userId,users.id)).where(and(eq(users.demo,0),isNull(removedAccounts.userId),ownerAdmin?(requestedDepartment?eq(departments.id,requestedDepartment):undefined):departmentManager?inArray(users.id,managerIds.length?managerIds:['']):eq(users.id,user.id)));
    const visibleIds=roster.map(person=>person.id);
-   const rows=await db.select().from(workSchedules).where(and(eq(workSchedules.deleted,0),sql`${workSchedules.day} >= ${week}`,sql`${workSchedules.day} < ${addScheduleDays(week,7)}`,ownerAdmin?(requestedDepartment?eq(workSchedules.departmentId,requestedDepartment):undefined):departmentManager?and(eq(workSchedules.departmentId,currentDepartment.departmentId),inArray(workSchedules.userId,visibleIds.length?visibleIds:[''])):eq(workSchedules.userId,user.id))).orderBy(workSchedules.day,workSchedules.start,workSchedules.employeeName);
+   const rows=await db.select().from(workSchedules).where(and(eq(workSchedules.deleted,0),selectedLocation===null?undefined:eq(workSchedules.locationId,selectedLocation),sql`${workSchedules.day} >= ${week}`,sql`${workSchedules.day} < ${addScheduleDays(week,7)}`,ownerAdmin?(requestedDepartment?eq(workSchedules.departmentId,requestedDepartment):undefined):departmentManager?and(eq(workSchedules.departmentId,currentDepartment.departmentId),inArray(workSchedules.userId,visibleIds.length?visibleIds:[''])):eq(workSchedules.userId,user.id))).orderBy(workSchedules.day,workSchedules.start,workSchedules.employeeName);
    const capacityDepartmentId=ownerAdmin?(requestedDepartment||currentDepartment?.departmentId||''):currentDepartment?.departmentId||'';
    const capacityScope=ownerAdmin?(requestedDepartment?eq(workSchedules.departmentId,requestedDepartment):undefined):eq(workSchedules.departmentId,capacityDepartmentId);
    const [limits,counts]=await Promise.all([
-    db.select({departmentId:workScheduleCapacities.departmentId,day:workScheduleCapacities.day,capacity:workScheduleCapacities.capacity}).from(workScheduleCapacities).where(and(sql`${workScheduleCapacities.day} >= ${week}`,sql`${workScheduleCapacities.day} < ${addScheduleDays(week,7)}`,ownerAdmin?(requestedDepartment?eq(workScheduleCapacities.departmentId,requestedDepartment):undefined):eq(workScheduleCapacities.departmentId,capacityDepartmentId))),
-    db.select({departmentId:workSchedules.departmentId,day:workSchedules.day,registered:sql<number>`COUNT(DISTINCT ${workSchedules.userId})`}).from(workSchedules).where(and(eq(workSchedules.deleted,0),sql`${workSchedules.day} >= ${week}`,sql`${workSchedules.day} < ${addScheduleDays(week,7)}`,capacityScope)).groupBy(workSchedules.departmentId,workSchedules.day),
+    db.select({locationId:workScheduleCapacities.locationId,departmentId:workScheduleCapacities.departmentId,day:workScheduleCapacities.day,capacity:workScheduleCapacities.capacity}).from(workScheduleCapacities).where(and(selectedLocation===null?undefined:eq(workScheduleCapacities.locationId,selectedLocation),sql`${workScheduleCapacities.day} >= ${week}`,sql`${workScheduleCapacities.day} < ${addScheduleDays(week,7)}`,ownerAdmin?(requestedDepartment?eq(workScheduleCapacities.departmentId,requestedDepartment):undefined):eq(workScheduleCapacities.departmentId,capacityDepartmentId))),
+    db.select({locationId:workSchedules.locationId,departmentId:workSchedules.departmentId,day:workSchedules.day,registered:sql<number>`COUNT(DISTINCT ${workSchedules.userId})`}).from(workSchedules).where(and(eq(workSchedules.deleted,0),selectedLocation===null?undefined:eq(workSchedules.locationId,selectedLocation),sql`${workSchedules.day} >= ${week}`,sql`${workSchedules.day} < ${addScheduleDays(week,7)}`,capacityScope)).groupBy(workSchedules.departmentId,workSchedules.locationId,workSchedules.day),
    ]);
    const closures=await db.select().from(workScheduleClosures).where(and(eq(workScheduleClosures.week,week),ownerAdmin?(requestedDepartment?eq(workScheduleClosures.departmentId,requestedDepartment):undefined):eq(workScheduleClosures.departmentId,capacityDepartmentId)));
    const registrationStatus=!currentDepartment?'no_department':currentDepartment.status!=='approved'?'pending':!departmentContext?.active?'inactive_department':!assignment?'employee_unassigned':'ready';
-   return ok({closures,week,end:addScheduleDays(week,6),rows,employees:roster,capacityDepartmentId,registrationDepartmentId:currentDepartment?.departmentId||'',registrationStatus,capacities:limits,capacityCounts:counts,canManageCapacity:ownerAdmin||departmentManager,viewerId:user.id,canViewDepartment:ownerAdmin||departmentManager,ownerAdmin,canRegister:!!assignment&&!!departmentContext?.active&&departmentContext.status==='approved'});
+   const locations=await db.select().from(workScheduleLocations).where(ownerAdmin?(requestedDepartment?eq(workScheduleLocations.departmentId,requestedDepartment):undefined):eq(workScheduleLocations.departmentId,capacityDepartmentId)).orderBy(workScheduleLocations.name);
+   return ok({locations,canDeleteDepartment:ownerAdmin||departmentManager,closures,week,end:addScheduleDays(week,6),rows,employees:roster,capacityDepartmentId,registrationDepartmentId:currentDepartment?.departmentId||'',registrationStatus,capacities:limits,capacityCounts:counts,canManageCapacity:ownerAdmin||departmentManager,viewerId:user.id,canViewDepartment:ownerAdmin||departmentManager,ownerAdmin,canRegister:!!assignment&&!!departmentContext?.active&&departmentContext.status==='approved'});
   }
   if(path[1]==='close'&&path.length===2&&method==='POST'){
    check(ownerAdmin||departmentManager,'FORBIDDEN',403);
@@ -466,14 +483,16 @@ async function handle(req:Request){
    check(ownerAdmin||departmentId===currentDepartment?.departmentId,'FORBIDDEN',403);
    const [department]=await db.select().from(departments).where(and(eq(departments.id,departmentId),eq(departments.active,1)));check(department,'DEPARTMENT_REQUIRED',403);
    check(Array.isArray(body.days)&&body.days.length>0&&body.days.length<=7,'INVALID_CAPACITY');
+   const locationId=typeof body.locationId==='string'?body.locationId:'';
    const days=body.days as {day:string;capacity:number}[];
    check(days.every(item=>item&&typeof item==='object'&&typeof item.day==='string'&&validDay(item.day)&&item.day>=localDay()&&validScheduleCapacity(item.capacity))&&new Set(days.map(item=>item.day)).size===days.length,'INVALID_CAPACITY');
    await db.transaction(async tx=>{
     await tx.select().from(workScheduleCapacityLock).where(eq(workScheduleCapacityLock.id,1)).for('update');
+    if(locationId){const [location]=await tx.select().from(workScheduleLocations).where(and(eq(workScheduleLocations.id,locationId),eq(workScheduleLocations.departmentId,departmentId),eq(workScheduleLocations.active,1)));check(location,'LOCATION_REQUIRED',403)}
     for(const item of days){
-     const booked=await tx.select({userId:workSchedules.userId}).from(workSchedules).where(and(eq(workSchedules.departmentId,departmentId),eq(workSchedules.day,item.day),eq(workSchedules.deleted,0))).for('update');
+     const booked=await tx.select({userId:workSchedules.userId}).from(workSchedules).where(and(eq(workSchedules.locationId,locationId),eq(workSchedules.departmentId,departmentId),eq(workSchedules.day,item.day),eq(workSchedules.deleted,0))).for('update');
      check(item.capacity>=new Set(booked.map(row=>row.userId)).size,'CAPACITY_BELOW_REGISTERED',409);
-     const values={departmentId,day:item.day,capacity:item.capacity,updatedBy:user.id,updatedAt:now()};
+     const values={departmentId,locationId,day:item.day,capacity:item.capacity,updatedBy:user.id,updatedAt:now()};
      await tx.insert(workScheduleCapacities).values(values).onDuplicateKeyUpdate({set:values});
     }
    });return ok({saved:true});
@@ -483,26 +502,33 @@ async function handle(req:Request){
   return ok(await db.transaction(async tx=>{
    // Serialize quota changes and registrations so simultaneous requests cannot oversubscribe.
    await tx.select().from(workScheduleCapacityLock).where(eq(workScheduleCapacityLock.id,1)).for('update');
-   const [employee]=await tx.select().from(employeeAssignments).where(eq(employeeAssignments.userId,user.id)).for('update');check((ownerAdmin&&method!=='POST')||employee,'EMPLOYEE_NOT_ASSIGNED',403);
+   const [employee]=await tx.select().from(employeeAssignments).where(eq(employeeAssignments.userId,user.id)).for('update');check(((ownerAdmin||departmentManager)&&method==='DELETE'||ownerAdmin&&method!=='POST')||employee,'EMPLOYEE_NOT_ASSIGNED',403);
    const [membership]=await tx.select({id:departments.id,active:departments.active,status:accountDepartments.status}).from(accountDepartments).innerJoin(departments,eq(departments.id,accountDepartments.departmentId)).where(eq(accountDepartments.userId,user.id));
    const [current]=await tx.select().from(workSchedules).where(eq(workSchedules.id,id)).for('update');
-   if(method!=='POST'){check(current&&!current.deleted&&(ownerAdmin||current.userId===user.id),'FORBIDDEN',403);check(current.version===body.version,'SCHEDULE_CHANGED',409);const [closed]=await tx.select().from(workScheduleClosures).where(and(eq(workScheduleClosures.departmentId,current.departmentId),eq(workScheduleClosures.week,scheduleWeek(current.day))));check(canChangeSchedule(ownerAdmin,current.userId===user.id,!!closed),'SCHEDULE_CLOSED',403);check(ownerAdmin||Date.parse(current.start)>Date.now(),'SCHEDULE_PAST',409)}
+   if(method!=='POST'){
+    check(current&&!current.deleted,'NOT_FOUND',404);check(current.version===body.version,'SCHEDULE_CHANGED',409);
+    const [closed]=await tx.select().from(workScheduleClosures).where(and(eq(workScheduleClosures.departmentId,current.departmentId),eq(workScheduleClosures.week,scheduleWeek(current.day))));
+    if(method==='DELETE')check(canDeleteSchedule(ownerAdmin,departmentManager,current.departmentId===currentDepartment?.departmentId,current.userId===user.id,!!closed,Date.parse(current.start)>Date.now()),'FORBIDDEN',403);
+    else{check(ownerAdmin||current.userId===user.id,'FORBIDDEN',403);check(canChangeSchedule(ownerAdmin,current.userId===user.id,!!closed),'SCHEDULE_CLOSED',403);check(ownerAdmin||Date.parse(current.start)>Date.now(),'SCHEDULE_PAST',409)}
+   }
    if(method==='DELETE'){await tx.update(workSchedules).set({deleted:1,version:current.version+1,updatedAt:now()}).where(eq(workSchedules.id,id));return {id}}
    check((ownerAdmin&&current)||membership?.active&&membership.status==='approved','DEPARTMENT_REQUIRED',403);
    const targetUser=current?.userId||user.id,targetDepartment=current?.departmentId||membership!.id;
+   const locationId=typeof body.locationId==='string'?body.locationId:current?.locationId||'';
+   if(locationId){const [location]=await tx.select().from(workScheduleLocations).where(and(eq(workScheduleLocations.id,locationId),eq(workScheduleLocations.departmentId,targetDepartment)));check(location&&(location.active||current?.locationId===locationId),'LOCATION_REQUIRED',403)}
    let input:ReturnType<typeof plannedShift>;try{input=plannedShift(body,new Date(),ownerAdmin)}catch(error){throw new ApiError(error instanceof Error?error.message:'INVALID_SCHEDULE')}
    const {minutes,...data}=input;
    const [targetClosed]=await tx.select().from(workScheduleClosures).where(and(eq(workScheduleClosures.departmentId,targetDepartment),eq(workScheduleClosures.week,scheduleWeek(data.day))));check(ownerAdmin||!targetClosed,'SCHEDULE_CLOSED',403);
-   if(method==='POST'&&current){check(current.userId===user.id&&!current.deleted&&['day','start','end','overnight','breakMinutes','note'].every(key=>(current as any)[key]===(data as any)[key]),'CONFLICT',409);return {id,reused:true}}
+   if(method==='POST'&&current){check(current.userId===user.id&&!current.deleted&&current.locationId===locationId&&['day','start','end','overnight','breakMinutes','note'].every(key=>(current as any)[key]===(data as any)[key]),'CONFLICT',409);return {id,reused:true}}
    const existing=await tx.select().from(workSchedules).where(and(eq(workSchedules.userId,targetUser),eq(workSchedules.deleted,0)));
    check(!scheduleOverlaps(data.start,data.end,existing.filter(row=>row.id!==id)),'SCHEDULE_OVERLAP',409);
-   const [limit]=await tx.select().from(workScheduleCapacities).where(and(eq(workScheduleCapacities.departmentId,targetDepartment),eq(workScheduleCapacities.day,data.day))).for('update');
-   const booked=await tx.select({userId:workSchedules.userId}).from(workSchedules).where(and(eq(workSchedules.departmentId,targetDepartment),eq(workSchedules.day,data.day),eq(workSchedules.deleted,0),sql`${workSchedules.id} <> ${id}`)).for('update');
+   const [limit]=await tx.select().from(workScheduleCapacities).where(and(eq(workScheduleCapacities.locationId,locationId),eq(workScheduleCapacities.departmentId,targetDepartment),eq(workScheduleCapacities.day,data.day))).for('update');
+   const booked=await tx.select({userId:workSchedules.userId}).from(workSchedules).where(and(eq(workSchedules.locationId,locationId),eq(workSchedules.departmentId,targetDepartment),eq(workSchedules.day,data.day),eq(workSchedules.deleted,0),sql`${workSchedules.id} <> ${id}`)).for('update');
    const participants=booked.map(row=>row.userId);
    // Editing an existing reservation on the same day does not consume another seat.
-   if(current&&!current.deleted&&current.departmentId===targetDepartment&&current.day===data.day)participants.push(targetUser);
+   if(current&&!current.deleted&&current.departmentId===targetDepartment&&current.day===data.day&&current.locationId===locationId)participants.push(targetUser);
    check(ownerAdmin||scheduleCapacityAllows(limit?.capacity??null,participants,targetUser),limit?'SCHEDULE_FULL':'SCHEDULE_NOT_OPEN',409);
-   const values={...data,departmentId:targetDepartment,employeeCode:current?.employeeCode||employee!.code,employeeName:current?.employeeName||employee!.name,updatedAt:now()};
+   const values={...data,locationId,departmentId:targetDepartment,employeeCode:current?.employeeCode||employee!.code,employeeName:current?.employeeName||employee!.name,updatedAt:now()};
    if(method==='POST')await tx.insert(workSchedules).values({id,userId:user.id,...values,createdAt:now()});else await tx.update(workSchedules).set({...values,version:current.version+1}).where(eq(workSchedules.id,id));return {id};
   }),method==='POST'?201:200);
  }

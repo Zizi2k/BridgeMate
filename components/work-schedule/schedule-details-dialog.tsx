@@ -12,12 +12,13 @@ type Props = {
   capacity?: number;
   lang: string;
   canEdit: boolean;
+  canDelete:boolean;
   onOpenChange: (open: boolean) => void;
   onEdit: () => void;
   onDelete: () => void;
 };
 
-function ScheduleDetailsDialog({ open, row, registered, capacity, lang, canEdit, onOpenChange, onEdit, onDelete }: Props) {
+function ScheduleDetailsDialog({ open, row, registered, capacity, lang, canEdit, canDelete, onOpenChange, onEdit, onDelete }: Props) {
   const t = (en: string, vi: string) => lang === 'vi' ? vi : en;
   if (!row) return null;
   const date = new Intl.DateTimeFormat(lang === 'vi' ? 'vi-VN' : 'en-GB', {
@@ -44,9 +45,9 @@ function ScheduleDetailsDialog({ open, row, registered, capacity, lang, canEdit,
           </div>
         </div>
         <div className={styles.detailsFooter}>
-          {!canEdit && <p className={styles.detailsRestriction}>{t('This shift has started or passed and can no longer be changed.', 'Ca này đã bắt đầu hoặc đã qua nên không thể sửa/xóa.')}</p>}
+          {!canEdit&&!canDelete && <p className={styles.detailsRestriction}>{t('This shift has started or passed and can no longer be changed.', 'Ca này đã bắt đầu hoặc đã qua nên không thể sửa/xóa.')}</p>}
           <footer className={styles.detailsActions}>
-            <Button type="button" variant="danger" disabled={!canEdit} onClick={onDelete}>{t('Cancel registration', 'Hủy đăng ký')}</Button>
+            <Button type="button" variant="danger" disabled={!canDelete} onClick={onDelete}>{t('Cancel registration', 'Hủy đăng ký')}</Button>
             <Button type="button" variant="primary" disabled={!canEdit} onClick={onEdit}>{t('Edit shift', 'Sửa ca')}</Button>
           </footer>
         </div>

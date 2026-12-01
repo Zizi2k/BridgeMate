@@ -27,12 +27,12 @@ function CapacityPanel({ days, departmentId, departmentName, limits, counts, bus
       return <div className={styles.capacityDay} key={day}><strong>{formatted(day)}</strong><span>{capacity === undefined ? t('Closed', 'Chưa mở') : `${registered}/${capacity} ${t('people', 'người')}`}</span></div>;
     })}</div> : <p className={styles.statusMessage}>{t('Select a department to view or manage capacity.', 'Chọn phòng ban để xem hoặc quản lý số lượng đăng ký.')}</p>}
     {open && canEdit && departmentId && <form onSubmit={event => { event.preventDefault(); void onSave(available.map(day => ({ day, capacity: values[day] ?? 0 }))); }}>
-      <p className={styles.statusMessage}>{t('Set each day to 0 to close registration. Each employee uses one place per day, even when registering multiple shifts.', 'Đặt số lượng bằng 0 để đóng đăng ký. Mỗi nhân viên chỉ tính một chỗ mỗi ngày, kể cả khi đăng ký nhiều ca.')}</p>
+      <p className={styles.statusMessage}>{t('Set each day to 0 to close registration. Each employee uses one place per day, even when registering multiple shifts.', 'Đặt số lượng bằng 0 để đóng đăng ký. Mỗi nhân viên chỉ tính một chỗ mỗi ngày tại địa điểm đang chọn, kể cả khi đăng ký nhiều ca.')}</p>
       <div className={styles.capacityGrid}>{available.map(day => {
         const minimum = Number(counts.find(row => row.departmentId === departmentId && row.day === day)?.registered || 0);
         return <label className={styles.capacityDay} key={day}><strong>{formatted(day)}</strong><Input type="number" required min={minimum} max={10000} step={1} disabled={busy} value={values[day] ?? 0} onChange={event => setValues(current => ({ ...current, [day]: Number(event.target.value) }))}/><span>{t('Minimum', 'Tối thiểu')}: {minimum}</span></label>;
       })}</div>
-      <div className={styles.panelActions}><Button disabled={busy}><AppIcon name={busy ? 'loader-circle' : 'check'} className={busy ? styles.spin : undefined}/>{t('Save capacity', 'Lưu số lượng')}</Button></div>
+      <div className={styles.panelActions}><Button type="submit" disabled={busy}><AppIcon name={busy ? 'loader-circle' : 'check'} className={busy ? styles.spin : undefined}/>{t('Save capacity', 'Lưu số lượng')}</Button></div>
     </form>}
   </section>;
 }

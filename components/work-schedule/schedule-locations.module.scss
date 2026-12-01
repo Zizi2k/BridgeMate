@@ -1,0 +1,8 @@
+.panel { padding: 1rem; border: 1px solid var(--border); border-radius: 1rem; background: var(--surface); }
+.panel ul { list-style: none; margin: 1rem 0; padding: 0; display: grid; gap: .75rem; }
+.panel li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-bottom: .75rem; border-bottom: 1px solid var(--border); }
+.panel li div { display: grid; gap: .3rem; overflow-wrap: anywhere; }
+.panel small { color: var(--muted-foreground); }
+.form, .form label { display: grid; gap: .5rem; }
+.form { gap: 1rem; }
+.form .check, .actions { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }

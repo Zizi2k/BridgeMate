@@ -58,3 +58,26 @@ test('today stays available for a future afternoon shift after 08:00',()=>{
  assert.equal(registrationDayPassed('2026-11-27',morning),false);
  assert.equal(plannedShift({...input,day:'2026-11-26',start:'13:30'},morning).start,'2026-11-26T06:30:00.000Z');
 });
+
+test('managers may delete registrations only within their department, including closed weeks',async()=>{
+ const {canDeleteSchedule}=await import('../lib/work-schedule.ts');
+ assert.equal(canDeleteSchedule(false,true,true,false,true,false),true);
+ assert.equal(canDeleteSchedule(false,true,false,false,false,true),false);
+ assert.equal(canDeleteSchedule(false,false,true,false,false,true),false);
+ assert.equal(canDeleteSchedule(false,false,true,true,true,true),false);
+ assert.equal(canDeleteSchedule(false,false,true,true,false,false),false);
+ assert.equal(canDeleteSchedule(false,false,true,true,false,true),true);
+ assert.equal(canDeleteSchedule(true,false,false,false,true,false),true);
+});
+test('work location details require a named location with bounded address length',async()=>{
+ const {scheduleLocationInput}=await import('../lib/work-schedule.ts');
+ assert.deepEqual(scheduleLocationInput({name:' Cơ sở A ',address:' 123 Nguyễn Trãi '}),{name:'Cơ sở A',address:'123 Nguyễn Trãi'});
+ for(const input of [{name:''},{name:' '.repeat(5)},{name:'A'.repeat(121)},{name:'A',address:'x'.repeat(501)}])assert.throws(()=>scheduleLocationInput(input));
+});
+test('independent location quotas count a repeated employee once per site and day',()=>{
+ const a=['one','one'],b=['two'];
+ assert.equal(scheduleCapacityAllows(1,a,'three'),false);
+ assert.equal(scheduleCapacityAllows(2,b,'three'),true);
+ assert.equal(scheduleCapacityAllows(1,a,'one'),true);
+ assert.equal(scheduleCapacityAllows(0,[],'one'),false);
+});
