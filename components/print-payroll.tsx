@@ -7,7 +7,7 @@ import {payrollQr} from '../lib/payroll-qr';
 import {useEffect,useState,type FormEvent} from 'react';
 import {printDefaults,type PrintTemplate} from '../lib/module-access';
 
-type Slip={recipientId?:string;departmentName?:string;departmentId?:string;workDetails?:import('../lib/daily-work').WorkDetail[];paid?:number;isConsolidated?:boolean;fromPeriod?:string;periods?:{period:string;total:number;advance:number;paid:number;balance:number}[];id:string;worker:string;work:string;employeeCode?:string;period:string;total:number;commission:number;advance:number;balance:number};
+type Slip={managementCommission?:number;managementGrossTotal?:number;recipientId?:string;departmentName?:string;departmentId?:string;workDetails?:import('../lib/daily-work').WorkDetail[];paid?:number;isConsolidated?:boolean;fromPeriod?:string;periods?:{period:string;total:number;advance:number;paid:number;balance:number}[];id:string;worker:string;work:string;employeeCode?:string;period:string;total:number;commission:number;advance:number;balance:number};
 const keys=Object.keys(printDefaults) as Array<keyof typeof printDefaults>;
 const headings:Partial<Record<keyof PrintTemplate,string>>={company:'Công ty',address:'Địa chỉ',salaryTitle:'Tiêu đề phiếu lương',advanceTitle:'Tiêu đề phiếu tạm ứng'};
 
@@ -144,6 +144,7 @@ export default function PrintPayroll({entry,advance,onClose,readOnlyTemplate}:{e
     <tr><td>2</td><th scope="row">{template.worker}</th><td>{entry.worker}</td></tr>
     <tr><td>3</td><th scope="row">{template.position}</th><td>{position||'—'}</td></tr>
     <tr><td>4</td><th scope="row">Công việc</th><td>{entry.work}</td></tr>
+    {typeof entry.managementCommission==='number'&&<><tr><th colSpan={3}>Nội bộ admin</th></tr><tr><td/><th>Hoa hồng quản lý</th><td>{money(entry.managementCommission)}</td></tr><tr><td/><th>Tổng chi phí (gồm hoa hồng quản lý)</th><td>{money(entry.managementGrossTotal??entry.total)}</td></tr></>}
     {!advance&&<><tr><th colSpan={3}>{template.income}</th></tr>
      <tr><td>5</td><th scope="row">{template.base}</th><td>{money(entry.total-entry.commission)}</td></tr>
      <tr><td>6</td><th scope="row">{template.commission}</th><td>{money(entry.commission)}</td></tr>

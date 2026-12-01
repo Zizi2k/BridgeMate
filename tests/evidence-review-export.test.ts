@@ -47,3 +47,25 @@ test('PDF exports unicode payslips and a paginated yearly ledger',async()=>{
  const ledger=await PDFDocument.load(await payrollPdf(many,'ledger','2026',{}));assert.ok(ledger.getPageCount()>1);
  for(const page of ledger.getPages()){assert.ok(page.getWidth()>page.getHeight())}
 });
+
+test('management commission is included only in admin Excel and PDF output',async()=>{
+ const {settlePayroll}=await import('../lib/payroll-arrears.ts');
+ const {applyManagementCommission}=await import('../lib/management-commission.ts');
+ const {payrollXlsx,payrollPdf}=await import('../lib/payroll-export.ts');
+ const {default:JSZip}=await import('jszip');
+ const {PDFDocument}=await import('pdf-lib');
+ const original=settlePayroll([{id:'a',recipientId:'e',worker:'Nguyễn Văn A',departmentId:'d',departmentName:'Ban A',employeeCode:'0001',period:'2026-11',hours:10,total:320000}],[]);
+ const config=[{departmentId:'d',enabled:true,hourlyFee:2000}];
+ const admin=applyManagementCommission(original,config,true),employee=applyManagementCommission(original,config,false);
+ for(const kind of ['ledger','slips'] as const){
+  const adminZip=await JSZip.loadAsync(await payrollXlsx(admin,kind,'2026-11'));
+  const employeeZip=await JSZip.loadAsync(await payrollXlsx(employee,kind,'2026-11'));
+  const xml=async(zip:JSZip)=>(await Promise.all(Object.values(zip.files).filter(file=>file.name.startsWith('xl/worksheets/sheet')&&file.name.endsWith('.xml')).map(file=>file.async('string')))).join('\n');
+  const adminXml=await xml(adminZip),employeeXml=await xml(employeeZip);
+  assert.match(adminXml,/Hoa hồng quản lý/);assert.match(adminXml,/>320000</);assert.match(adminXml,/>20000</);
+  assert.doesNotMatch(employeeXml,/Hoa hồng quản lý|Tổng chi phí|>320000<|>20000</);assert.match(employeeXml,/>300000</);
+ }
+ const adminPdf=await PDFDocument.load(await payrollPdf(admin,'slips','2026-11'));
+ const employeePdf=await PDFDocument.load(await payrollPdf(employee,'slips','2026-11'));
+ assert.equal(adminPdf.getPageCount(),2);assert.equal(employeePdf.getPageCount(),1);
+});

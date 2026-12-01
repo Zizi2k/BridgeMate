@@ -1,0 +1,7 @@
+.panel { padding: 1rem; border: 1px solid var(--border); border-radius: 1rem; background: var(--surface); margin-bottom: 1rem; }
+.panel summary { cursor: pointer; font-weight: 650; }
+.panel form, .panel label { display: grid; gap: .65rem; }
+.panel form { margin-top: 1rem; gap: 1rem; }
+.panel .check { display: flex; align-items: center; }
+.panel select { padding: .7rem; border: 1px solid var(--border); border-radius: .6rem; background: var(--surface); color: var(--text); }
+.panel p { font-size: .85rem; line-height: 1.6; }

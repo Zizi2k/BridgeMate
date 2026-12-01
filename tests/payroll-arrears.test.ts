@@ -61,3 +61,42 @@ test('legacy wages without linked accounts keep separate employee identities in 
  assert.equal(statements.length,2);assert.notEqual(payrollIdentityKey(statements[0]),payrollIdentityKey(statements[1]));
  assert.equal(statements.find(row=>payrollIdentityKey(row)===payrollIdentityKey(two))!.worker,'Nhân viên B');
 });
+
+test('department management commission deducts hourly fee but preserves gross cost for admin',async()=>{
+ const {applyManagementCommission}=await import('../lib/management-commission.ts');
+ const rows=settlePayroll([{id:'a',recipientId:'employee',departmentId:'d',period:'2026-11',worker:'An',hours:10,total:320000,advance:20000}],[]);
+ const configs=[{departmentId:'d',enabled:true,hourlyFee:2000}];
+ const admin=applyManagementCommission(rows,configs,true)[0];
+ assert.equal(admin.total,300000);assert.equal(admin.balance,280000);assert.equal(admin.managementCommission,20000);assert.equal(admin.managementGrossTotal,320000);
+ const employee=applyManagementCommission(rows,configs,false)[0];
+ assert.equal(employee.total,300000);assert.equal(employee.balance,280000);
+ assert.ok(!('managementCommission' in employee));assert.ok(!('managementGrossTotal' in employee));assert.ok(!('managementHourlyFee' in employee));
+ assert.equal(rows[0].total,320000);
+});
+test('commission changes apply to historical periods, retain payments and can be disabled without compounding',async()=>{
+ const {applyManagementCommission}=await import('../lib/management-commission.ts');
+ const original=settlePayroll([{id:'a',recipientId:'employee',departmentId:'d',period:'2025-01',worker:'An',hours:10,total:320000}], [{id:'p',batchId:'b',recipientId:'employee',departmentId:'d',period:'2025-01',kind:'salary',amount:100000,voided:0}]);
+ const config=[{departmentId:'d',enabled:true,hourlyFee:2000}];
+ const first=applyManagementCommission(original,config,true)[0],again=applyManagementCommission(original,config,true)[0];
+ assert.equal(first.total,again.total);assert.equal(first.paid,100000);assert.equal(first.balance,200000);
+ const disabled=applyManagementCommission(original,[{...config[0],enabled:false}],true)[0];
+ assert.equal(disabled.total,320000);assert.equal(disabled.balance,220000);
+ assert.equal(applyManagementCommission(original,[{...config[0],departmentId:'other'}],false)[0].total,320000);
+});
+test('commission never makes earned wages negative and arrears sum internal costs correctly',async()=>{
+ const {applyManagementCommission,managementCommissionInput}=await import('../lib/management-commission.ts');
+ const base=settlePayroll([{id:'a',recipientId:'e',departmentId:'d',period:'2026-01',worker:'An',hours:10,total:1000},{id:'b',recipientId:'e',departmentId:'d',period:'2026-05',worker:'An',hours:10,total:320000}],[]);
+ const net=applyManagementCommission(base,[{departmentId:'d',enabled:true,hourlyFee:2000}],true);
+ assert.equal(net[0].total,0);
+ const combined=consolidateArrears(net,'2026-09')[0];
+ assert.equal(combined.managementCommission,20000);assert.equal(combined.managementGrossTotal,320000);
+ for(const input of [{enabled:true,hourlyFee:-1},{enabled:true,hourlyFee:0.5},{enabled:'yes',hourlyFee:2000}])assert.throws(()=>managementCommissionInput(input));
+});
+
+test('non-admin preview and work details contain only employee-facing rates and profit',async()=>{
+ const {applyManagementCommission}=await import('../lib/management-commission.ts');
+ const data={id:'a',departmentId:'d',rate:32000,hours:10,total:320000,advance:0,revenue:0,profit:-320000,requestHash:'private-hash',workDetails:[{id:'x',basis:'hour',minutes:600,rate:32000,earned:320000,amount:0}]};
+ const visible=applyManagementCommission([data],[{departmentId:'d',enabled:true,hourlyFee:2000}],false)[0];
+ assert.equal(visible.rate,30000);assert.equal(visible.profit,-300000);assert.equal(visible.workDetails[0].rate,30000);assert.equal(visible.workDetails[0].earned,300000);
+ assert.ok(!('requestHash' in visible));
+});

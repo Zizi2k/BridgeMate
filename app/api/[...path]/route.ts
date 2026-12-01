@@ -17,6 +17,7 @@ import {shouldQueueRecovery,validReplacementPassword} from '../../../lib/passwor
 import {canAssignManagedTask} from '../../../lib/managed-teams';
 import {after} from 'next/server';
 import {queueAttendanceMail,flushAttendanceMail,attendanceMailConfigured} from '../../../lib/attendance-email';
+import {applyManagementCommission,managementCommissionInput,commissionConfigKey,departmentFee,netWorkDetails,type ManagementCommissionConfig} from '../../../lib/management-commission';
 import {settlePayroll,consolidateArrears,allocateSalary} from '../../../lib/payroll-arrears';
 import {historicalAttendance,overlapsAttendance} from '../../../lib/attendance-supplement';
 import {teamWebsite,canEditTeamWebsite} from '../../../lib/team-website';
@@ -25,7 +26,7 @@ import {validReportYear,payrollReportKey,payrollIdentityKey} from '../../../lib/
 import {canManageDepartment,searchEmployee} from '../../../lib/department-policy';
 import {MAX_EVIDENCE_BYTES,imageFilenameAllowed,evidenceExpiry,evidencePreviewMime,canUploadEvidence,canReplaceEvidence,canRequestEvidenceChange} from '../../../lib/attendance-evidence';
 import {purgeAttendancePhotos} from '../../../lib/attendance-photo-cleanup';
-import {localDay,shiftMinutes,netShiftMinutes,monthMinutes,findOpenAttendance} from '../../../lib/attendance';
+import {localDay,shiftMinutes,netShiftMinutes,payableShiftMinutes,monthMinutes,findOpenAttendance} from '../../../lib/attendance';
 import {expectedCheckout,checkoutApproval,checkoutLate,payableAttendance} from '../../../lib/attendance-approval';
 import {attendancePayroll,closeAttendanceMonths} from '../../../lib/attendance-payroll';
 import {aptisPhotoKey,aptisPhotoSlots} from '../../../lib/aptis-photos';
@@ -183,6 +184,10 @@ async function handle(req:Request){
   db.select({departmentId:departments.id,status:accountDepartments.status,active:departments.active}).from(accountDepartments).innerJoin(departments,eq(departments.id,accountDepartments.departmentId)).where(eq(accountDepartments.userId,user.id)),
  ]);
  const admin=ownerAdmin;
+ async function managementConfigs(conn:any=db):Promise<ManagementCommissionConfig[]>{const rows=await conn.select().from(printSettings).where(like(printSettings.id,'mc-%'));return rows.map((row:any)=>row.data as ManagementCommissionConfig)}
+ async function netPayroll(rows:any[],payments:any[],adminView=ownerAdmin,conn:any=db){return applyManagementCommission(settlePayroll(rows,payments),await managementConfigs(conn),adminView)}
+ async function visibleEmployees(rows:any[]){if(ownerAdmin||!rows.length)return rows;const configs=await managementConfigs();const memberships=await db.select({userId:accountDepartments.userId,departmentId:accountDepartments.departmentId}).from(accountDepartments).innerJoin(departments,and(eq(departments.id,accountDepartments.departmentId),eq(departments.active,1))).where(and(inArray(accountDepartments.userId,rows.map(row=>row.userId)),eq(accountDepartments.status,'approved')));return rows.map(row=>({...row,rate:Math.max(0,row.rate-departmentFee(configs,memberships.find(member=>member.userId===row.userId)?.departmentId||''))}))}
+
  const departmentContext=currentDepartment?{...currentDepartment,active:!!currentDepartment.active}:null;
  const departmentManager=!!assignment?.manager&&!!departmentContext?.active&&departmentContext.status==='approved';
  async function employeeDepartment(id:string){return (await db.select({departmentId:accountDepartments.departmentId}).from(accountDepartments).innerJoin(departments,and(eq(departments.id,accountDepartments.departmentId),eq(departments.active,1))).where(and(eq(accountDepartments.userId,id),eq(accountDepartments.status,'approved'))).limit(1))[0]?.departmentId}
@@ -567,7 +572,8 @@ async function handle(req:Request){
   if(method==='GET'){
    const employees=await db.select().from(employeeAssignments).where(ids?inArray(employeeAssignments.userId,ids.length?ids:['']):undefined);
    const rows=await db.select().from(payrollEntries).where(and(eq(payrollEntries.scopeId,'team:daily-work'),sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.period')) = ${period}`));
-   return ok({canManage:ownerAdmin||departmentManager,employees,rows:rows.flatMap(row=>{const data=row.data as any;if(ids&&!ids.includes(data.recipientId)||departmentManager&&!ownerAdmin&&data.departmentId!==currentDepartment.departmentId)return [];return [{...data,id:row.id}]})});
+   const configs=await managementConfigs();
+   return ok({canManage:ownerAdmin||departmentManager,employees:await visibleEmployees(employees),rows:rows.flatMap(row=>{const data=row.data as any;if(ids&&!ids.includes(data.recipientId)||departmentManager&&!ownerAdmin&&data.departmentId!==currentDepartment.departmentId)return [];return ownerAdmin?[{...data,id:row.id}]:applyManagementCommission([{...data,id:row.id}],configs,false)})});
   }
   check(ownerAdmin||departmentManager,'FORBIDDEN',403);
   let employeeId=str(body.userId,36);check(await managesEmployee(employeeId),'FORBIDDEN',403);check(!await removed(employeeId),'NOT_FOUND',404);
@@ -580,7 +586,7 @@ async function handle(req:Request){
    await db.transaction(async tx=>{await tx.select().from(employeeAssignments).where(eq(employeeAssignments.userId,employeeId)).for('update');const [row]=await tx.select().from(payrollEntries).where(and(eq(payrollEntries.id,path[1]),eq(payrollEntries.scopeId,'team:daily-work'))).for('update');const d=row?.data as any;check(row&&d.recipientId===employeeId&&d.period===period&&(ownerAdmin||d.departmentId===departmentId),'FORBIDDEN',403);await tx.delete(payrollEntries).where(eq(payrollEntries.id,row.id));await tx.insert(attendanceAudit).values({id:uid(),entryId:row.id,actorId:user.id,data:{action:'daily-work-removed',before:d},createdAt:now()})});
   }else{
    check(method==='POST'&&!path[1],'NOT_FOUND',404);
-   let detail:ReturnType<typeof dailyWork>;try{detail=dailyWork(body,base.rate??employee.rate,localDay())}catch{throw new ApiError('INVALID_DAILY_WORK')}
+   let detail:ReturnType<typeof dailyWork>;try{detail=dailyWork(!ownerAdmin&&body.basis==='hour'?{...body,rate:Number(body.rate)+departmentFee(await managementConfigs(),departmentId)}:body,base.rate??employee.rate,localDay())}catch{throw new ApiError('INVALID_DAILY_WORK')}
    check(detail.day.startsWith(period),'VALIDATION');const id=str(body.id,36);check(/^[0-9a-f-]{36}$/i.test(id));const requestHash=createHash('sha256').update(JSON.stringify([employeeId,detail.day,detail.title,detail.note,detail.kind,detail.basis,detail.minutes,detail.rate])).digest('hex');
    await db.transaction(async tx=>{
     await tx.select().from(employeeAssignments).where(eq(employeeAssignments.userId,employeeId)).for('update');
@@ -609,7 +615,7 @@ async function handle(req:Request){
    const currentEmployeeDepartment=await employeeDepartment(employeeId);
    const records=source.map((row:any)=>({...row.data as Record<string,any>,id:row.id}) as Record<string,any>).filter((row:any)=>(row.departmentId||currentEmployeeDepartment)===departmentId).map((row:any)=>({...row,departmentId}) as Record<string,any>);
    const payments=await tx.select().from(salaryPayments).where(and(eq(salaryPayments.recipientId,employeeId),eq(salaryPayments.departmentId,departmentId),sql`${salaryPayments.period} <= ${period}`));
-   const monthly=settlePayroll(records,payments);
+   const monthly=await netPayroll(records,payments,false,tx);
    if(full){const balance=monthly.filter((row:any)=>row.period===period).reduce((sum,row)=>sum+row.balance,0);check(balance===amount,'PAYMENT_BALANCE_CHANGED',409)}
    let allocations:{period:string;amount:number}[];
    if(kind==='salary'){try{allocations=allocateSalary(monthly,amount,period,oldestFirst)}catch{throw new ApiError('PAYMENT_EXCEEDS_BALANCE',409)}}
@@ -674,6 +680,19 @@ async function handle(req:Request){
   const requestHash=createHash('sha256').update(JSON.stringify({employeeId,departmentId,period,kind,amount,paidAt,note,oldestFirst})).digest('hex');
   return ok(await db.transaction(async tx=>recordSalaryPayment(tx,{employeeId,departmentId,period,batchId,kind,amount,paidAt,note,oldestFirst,requestHash})),201);
  }
+ if(path[0]==='management-commission'&&path.length===1){
+  check(ownerAdmin&&!user.demo,'FORBIDDEN',403);
+  const departmentId=method==='GET'?url.searchParams.get('departmentId'):body.departmentId;
+  check(typeof departmentId==='string'&&departmentId.length>0&&departmentId.length<=36);
+  const [department]=await db.select().from(departments).where(eq(departments.id,departmentId));check(department,'NOT_FOUND',404);
+  const key=commissionConfigKey(departmentId);
+  if(method==='GET'){const [row]=await db.select().from(printSettings).where(eq(printSettings.id,key));return ok(row?.data||{departmentId,enabled:false,hourlyFee:0})}
+  check(method==='PATCH','NOT_FOUND',404);
+  let input:ReturnType<typeof managementCommissionInput>;try{input=managementCommissionInput(body)}catch{throw new ApiError('INVALID_MANAGEMENT_COMMISSION')}
+  const data={departmentId,...input,updatedBy:user.id,updatedAt:now()};
+  await db.insert(printSettings).values({id:key,data}).onDuplicateKeyUpdate({set:{data}});
+  return ok(data);
+ }
  if(path[0]==='payroll-branding'&&path.length===1){
   check(ownerAdmin||departmentManager,'FORBIDDEN',403);const id=method==='GET'?url.searchParams.get('departmentId'):body.departmentId;
   check(typeof id==='string'&&id&&canManageDepartment(ownerAdmin,departmentManager,departmentContext,id),'FORBIDDEN',403);
@@ -706,14 +725,14 @@ async function handle(req:Request){
    if(departmentId&&payment.departmentId!==departmentId)return false;
    return !url.searchParams.get('employeeId')||payment.recipientId===url.searchParams.get('employeeId');
   });
-  const allMonthly=settlePayroll(scoped,authorizedPayments);
+  const allMonthly=await netPayroll(scoped,authorizedPayments);
   const matching=new Set(allMonthly.filter(row=>!query||searchEmployee(row.employeeCode+' '+row.worker).includes(query)).map(row=>JSON.stringify([row.recipientId||row.worker,row.departmentId])));
   const monthly=allMonthly.filter(row=>matching.has(JSON.stringify([row.recipientId||row.worker,row.departmentId])));
   const selected=monthly.filter(row=>(year?row.period.startsWith(year+'-'):row.period===period)&&(!url.searchParams.get('reportKey')||payrollReportKey(row)===url.searchParams.get('reportKey')));
   const consolidated=consolidateArrears(monthly,asOf).filter(row=>!url.searchParams.get('statementKey')||payrollIdentityKey(row)===url.searchParams.get('statementKey'));
   const visible=url.searchParams.get('view')==='consolidated'?consolidated:selected;
-  const totals:Record<string,{name:string;total:number;hours:number;balance:number;advance:number;paid:number}>={};
-  for(const row of visible){const group=totals[row.departmentId]??={name:row.departmentName,total:0,hours:0,balance:0,advance:0,paid:0};group.advance+=row.advance;group.paid+=row.paid;group.total+=Number(row.total)||0;group.hours+=Number(row.hours)||0;group.balance+=Number(row.balance)||0}
+  const totals:Record<string,any>={};
+  for(const row of visible){const group=totals[row.departmentId]??={name:row.departmentName,total:0,hours:0,balance:0,advance:0,paid:0};group.advance+=row.advance;group.paid+=row.paid;group.total+=Number(row.total)||0;group.hours+=Number(row.hours)||0;group.balance+=Number(row.balance)||0;if(ownerAdmin){group.managementCommission=(group.managementCommission||0)+(Number(row.managementCommission)||0);group.managementGrossTotal=(group.managementGrossTotal||0)+(Number(row.managementGrossTotal??row.total)||0)}}
   const [template]=await db.select().from(printSettings).where(eq(printSettings.id,'payroll'));
   const brandRows=await db.select().from(printSettings).where(like(printSettings.id,'pb-%'));
   const byDepartment=Object.fromEntries(brandRows.filter(row=>ownerAdmin||row.id==='pb-'+departmentId.replaceAll('-','')).map(row=>[(row.data as any).departmentId,row.data]));
@@ -822,7 +841,7 @@ async function handle(req:Request){
   const currentDept=await employeeDepartment(user.id)||'';
   const ownRows=rows.map(row=>({...row.data as Record<string,any>,id:row.id,departmentId:(row.data as any).departmentId||currentDept}));
   const payments=await db.select().from(salaryPayments).where(and(eq(salaryPayments.recipientId,user.id),sql`${salaryPayments.period} <= ${period}`));
-  const monthly=settlePayroll(ownRows,payments),combined=consolidateArrears(monthly,period);
+  const monthly=await netPayroll(ownRows,payments),combined=consolidateArrears(monthly,period);
   const slips=monthly.filter(row=>row.period===period).map(row=>combined.find(statement=>statement.departmentId===row.departmentId)||row);
   for(const statement of combined)if(!slips.some(row=>row.departmentId===statement.departmentId))slips.push(statement);
   const [template]=await db.select().from(printSettings).where(eq(printSettings.id,'payroll')).limit(1);
@@ -872,7 +891,8 @@ async function handle(req:Request){
   const entryIds=relevant.map(entry=>entry.id);
   const audits=entryIds.length?await db.select({entryId:attendanceAudit.entryId,data:attendanceAudit.data,createdAt:attendanceAudit.createdAt,actorName:users.name}).from(attendanceAudit).leftJoin(users,eq(users.id,attendanceAudit.actorId)).where(inArray(attendanceAudit.entryId,entryIds)).orderBy(attendanceAudit.createdAt):[];
   const jobs=ids.length?await db.select().from(payrollEntries).where(and(eq(payrollEntries.scopeId,'team:daily-work'),sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.period')) = ${period}`,inArray(sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.recipientId'))`,ids),ownerAdmin?undefined:sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.departmentId')) = ${currentDepartment.departmentId}`)):[];
-  const report=buildAttendanceReport(period,selected,relevant,audits,jobs.map(row=>row.data));
+  const configs=await managementConfigs();
+  const report=buildAttendanceReport(period,selected,ownerAdmin?relevant:relevant.map(row=>({...row,payBasis:null,payRate:null,payNote:null})),audits,jobs.map(row=>{const data=row.data as any;return ownerAdmin?data:{...data,workDetails:netWorkDetails(data.workDetails||[],departmentFee(configs,data.departmentId))}}));
   const format=url.searchParams.get('format');
   if(format){
    check(format==='xlsx'||format==='pdf');check(report.people.length>0,'NO_ATTENDANCE',409);
@@ -913,11 +933,11 @@ async function handle(req:Request){
     currentDepartment?db.select({name:departments.name}).from(departments).where(eq(departments.id,currentDepartment.departmentId)):Promise.resolve([]),
    ]);
    const pendingPhotos=rows.length?await db.select({entryId:attendancePhotos.entryId}).from(evidenceChangeRequests).innerJoin(attendancePhotos,eq(attendancePhotos.id,evidenceChangeRequests.photoId)).where(and(eq(evidenceChangeRequests.status,'pending'),gt(attendancePhotos.expiresAt,now()),inArray(attendancePhotos.entryId,rows.map(row=>row.id)))):[];
-   return ok({mailConfigured:ownerAdmin?attendanceMailConfigured():undefined,photoChangeEntryIds:[...new Set(pendingPhotos.map(row=>row.entryId))],rows:rows.filter(row=>row.day.startsWith(period)),employees,currentUserId:user.id,admin:ownerAdmin||departmentManager,ownerAdmin,departmentName:department[0]?.name||null,activeShift:findOpenAttendance(rows.filter(row=>row.userId===user.id))||null});
+   return ok({mailConfigured:ownerAdmin?attendanceMailConfigured():undefined,photoChangeEntryIds:[...new Set(pendingPhotos.map(row=>row.entryId))],rows:rows.filter(row=>row.day.startsWith(period)).map(row=>!ownerAdmin&&row.payBasis?{...row,payRate:null,payNote:'Đơn giá được thể hiện trên phiếu lương'}:row),employees:await visibleEmployees(employees),currentUserId:user.id,admin:ownerAdmin||departmentManager,ownerAdmin,departmentName:department[0]?.name||null,activeShift:(()=>{const row=findOpenAttendance(rows.filter(row=>row.userId===user.id));return row&&!ownerAdmin?{...row,payRate:null,payNote:null}:row||null})()});
   }
   if(path[1]==='preview'||path[1]==='sync'){
    check(ownerAdmin||departmentManager,'FORBIDDEN',403);check(method==='POST');
-   return ok(await attendancePayroll(period,path[1]==='sync',false,ownerAdmin?undefined:currentDepartment.departmentId));
+   return ok(applyManagementCommission(await attendancePayroll(period,path[1]==='sync',false,ownerAdmin?undefined:currentDepartment.departmentId),await managementConfigs(),ownerAdmin));
   }
   if(path[1]==='supplement'&&path.length===2&&method==='POST'){
    check(ownerAdmin||departmentManager,'FORBIDDEN',403);
@@ -1051,6 +1071,7 @@ async function handle(req:Request){
     const [target]=await tx.select({userId:attendanceEntries.userId}).from(attendanceEntries).where(eq(attendanceEntries.id,path[1]));check(target,'NOT_FOUND',404);
     const [assigned]=await tx.select().from(employeeAssignments).where(eq(employeeAssignments.userId,target.userId)).for('update');check(assigned,'EMPLOYEE_NOT_ASSIGNED',404);
     const [row]=await tx.select().from(attendanceEntries).where(eq(attendanceEntries.id,path[1])).for('update');check(row,'NOT_FOUND',404);check(await managesEmployee(row.userId),'FORBIDDEN',403);
+    if(!ownerAdmin&&pricing.payRate!==null){const fee=departmentFee(await managementConfigs(tx),await employeeDepartment(row.userId)||'');const extra=pricing.payBasis==='hour'?fee:Math.round((row.end?payableShiftMinutes(row.start,row.end,row.breakMinutes)/60:0)*fee);check(pricing.payRate+extra<=1e9,'INVALID_SHIFT_RATE');pricing={...pricing,payRate:pricing.payRate+extra}}
     const shifts=await tx.select().from(attendanceEntries).where(and(eq(attendanceEntries.userId,row.userId),eq(attendanceEntries.day,row.day))).for('update');
     const jobs=await tx.select().from(payrollEntries).where(and(eq(payrollEntries.scopeId,'team:daily-work'),sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.recipientId')) = ${row.userId}`,sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.workDate')) = ${row.day}`)).for('update');
     const required=jobs.reduce((sum,item)=>{const d=item.data as any;return sum+(d.workDetails?.[0]?.kind==='replace'?Number(d.workDetails[0].minutes):0)},0);
