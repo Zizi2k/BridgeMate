@@ -1,3 +1,4 @@
+import {teamLinkInput,canEditTeamLink} from '../../../lib/team-links';
 import {accountBank,canEditAccountBank} from '../../../lib/account-bank';
 import {bulkSalaryInput} from '../../../lib/bulk-salary';
 import {paymentReceipts,paymentReceiptXlsx,paymentReceiptPdf} from '../../../lib/payment-receipt';
@@ -44,7 +45,7 @@ import {composePhrasebook,validatePhrase,PhraseError} from '../../../lib/phraseb
 import {validateProfile,ProfileError} from '../../../lib/profile';
 import {generateAI,validateAIInput,AIError,getAIConfig} from '../../../lib/ai';
 import {getDb} from '../../../db';
-import {accountBanks,emailVerificationLimits,emailVerifications,users,sessions,teams,members,tasks,understandings,comments,attempts,aiUsage,profiles,phraseEntries,practiceEntries,leaderVotes,taskCollaborators,subtasks,taskCompletions,personalEntries,accountAccess,payrollEntries,moduleApprovals,printSettings,removedAccounts,aptisChallenges,employeeAssignments,attendanceEntries,attendanceAudit,departments,accountDepartments,attendancePhotos,evidenceChangeRequests,salaryPayments,salaryPaymentBatches,attendanceNotifications,passwordRecovery,attendanceImportBatches,workScheduleClosures,workSchedules,workScheduleCapacities,workScheduleCapacityLock} from '../../../db/schema';
+import {teamLinks,accountBanks,emailVerificationLimits,emailVerifications,users,sessions,teams,members,tasks,understandings,comments,attempts,aiUsage,profiles,phraseEntries,practiceEntries,leaderVotes,taskCollaborators,subtasks,taskCompletions,personalEntries,accountAccess,payrollEntries,moduleApprovals,printSettings,removedAccounts,aptisChallenges,employeeAssignments,attendanceEntries,attendanceAudit,departments,accountDepartments,attendancePhotos,evidenceChangeRequests,salaryPayments,salaryPaymentBatches,attendanceNotifications,passwordRecovery,attendanceImportBatches,workScheduleClosures,workSchedules,workScheduleCapacities,workScheduleCapacityLock} from '../../../db/schema';
 import {like,and,or,eq,gt,desc,sql,inArray,isNull} from 'drizzle-orm';
 import {phrases,categories,questions} from '../../../lib/content';
 import {canEdit,taskChanged,scoreAnswers} from '../../../lib/policy';
@@ -1193,6 +1194,18 @@ async function handle(req:Request){
    }));
   }
   const t=await teamAccess(path[1]);
+  if(path[2]==='links'){
+   check((path.length===3&&(method==='GET'||method==='POST'))||(path.length===4&&(method==='PATCH'||method==='DELETE')),'NOT_FOUND',404);
+   if(method==='GET'){const rows=await db.select().from(teamLinks).where(eq(teamLinks.teamId,t.id)).orderBy(teamLinks.createdAt);return ok(rows.map(row=>({...row,canEdit:canEditTeamLink(user.id,row,t,ownerAdmin)})))}
+   return ok(await db.transaction(async tx=>{
+    const [active]=await tx.select().from(teams).where(eq(teams.id,t.id)).for('update');check(active&&!active.deleted,'FORBIDDEN',403);
+    const [membership]=await tx.select().from(members).where(and(eq(members.teamId,t.id),eq(members.userId,user.id)));check(membership,'FORBIDDEN',403);
+    if(method==='POST'){const existing=await tx.select({id:teamLinks.id}).from(teamLinks).where(eq(teamLinks.teamId,t.id));check(existing.length<100,'LINK_LIMIT',409);let values;try{values=teamLinkInput(body)}catch{throw new ApiError('LINK_INVALID')}const row={id:uid(),teamId:t.id,...values,createdBy:user.id,createdAt:now(),updatedAt:now()};await tx.insert(teamLinks).values(row);return {...row,canEdit:true}}
+    const [row]=await tx.select().from(teamLinks).where(and(eq(teamLinks.id,path[3]),eq(teamLinks.teamId,t.id))).for('update');check(row&&canEditTeamLink(user.id,row,active,ownerAdmin),'FORBIDDEN',403);
+    if(method==='DELETE'){await tx.delete(teamLinks).where(eq(teamLinks.id,row.id));return {id:row.id}}
+    let values;try{values=teamLinkInput(body)}catch{throw new ApiError('LINK_INVALID')}await tx.update(teamLinks).set({...values,updatedAt:now()}).where(eq(teamLinks.id,row.id));return {...row,...values,canEdit:true};
+   }),method==='POST'?201:200);
+  }
   if(path[2]==='website'&&path.length===3&&method==='PATCH'){
    check(canEditTeamWebsite(user.id,t,ownerAdmin),'FORBIDDEN',403);
    let website:string;try{website=teamWebsite(body.website)}catch{throw new ApiError('WEBSITE_INVALID')}

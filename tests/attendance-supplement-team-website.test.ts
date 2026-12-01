@@ -41,3 +41,12 @@ test('supplementation detects overlapping overnight and still-open shifts but ac
  assert.equal(overlapsAttendance('2026-11-25T06:00:00+07:00','2026-11-25T10:00:00+07:00',rows),false);
  assert.equal(overlapsAttendance('2026-11-24T23:00:00+07:00','2026-11-25T03:00:00+07:00',[{start:rows[0].start,end:null}]),true);
 });
+
+test('named team links preserve title, normalize web URLs and reject script URLs',async()=>{
+ const {teamLinkInput}=await import('../lib/team-links.ts');assert.deepEqual(teamLinkInput({title:' Tài liệu nhóm ',url:'example.com/docs'}),{title:'Tài liệu nhóm',url:'https://example.com/docs'});
+ for(const item of [{title:'',url:'https://example.com'},{title:'x'.repeat(121),url:'https://example.com'},{title:'X',url:''},{title:'X',url:'javascript:alert(1)'},{title:'X',url:'data:text/html,test'},{title:'X',url:'https://user:pass@example.com'}])assert.throws(()=>teamLinkInput(item));
+});
+test('link authors and group leaders can edit but unrelated members cannot',async()=>{
+ const {canEditTeamLink}=await import('../lib/team-links.ts');const team={ownerId:'owner',leaderId:'leader'},link={createdBy:'author'};
+ for(const id of ['owner','leader','author'])assert.equal(canEditTeamLink(id,link,team),true);assert.equal(canEditTeamLink('other',link,team),false);assert.equal(canEditTeamLink('admin',link,team,true),true);
+});
