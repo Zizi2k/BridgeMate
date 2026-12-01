@@ -24,6 +24,7 @@ type ViewMode = 'week' | 'month';
 type ConfirmTarget = { type: 'delete'; row: any } | { type: 'close' | 'reopen' } | null;
 
 const ERROR_MESSAGES: Record<string, [string, string]> = {
+  NO_SCHEDULE:['No registered shifts match the selected week and filters.','Không có lịch đăng ký trong tuần và bộ lọc đang chọn.'],
   LOCATION_EXISTS:['This department already has a location with that name.','Phòng ban đã có địa điểm trùng tên. Hãy chọn Sửa hoặc nhập tên khác.'],
   LOCATION_REQUIRED:['Choose an active location in your department.','Chọn địa điểm đang hoạt động thuộc phòng ban của bạn.'],
   INVALID_LOCATION:['Enter a location name up to 120 characters and an address up to 500.','Nhập tên địa điểm tối đa 120 ký tự và địa chỉ tối đa 500 ký tự.'],
@@ -278,6 +279,18 @@ function WeeklySchedule({ lang = 'vi' }: { lang?: string }) {
     await save(editing ? 'PATCH' : 'POST', currentForm);
   }
 
+  async function exportExcel(){
+    setBusy(true);setMessage('');
+    try{
+      const query=new URLSearchParams({week,departmentId,locationId,q:search,format:'xlsx'});
+      const response=await actionFetch('/api/work-schedules?'+query,{cache:'no-store'});
+      if(!response.ok){const result=await readScheduleResponse(response);throw Error(ERROR_MESSAGES[result.error?.code||'']?.[locale==='vi'?1:0]||t('Could not export the schedule.','Không xuất được lịch đăng ký.'))}
+      const url=URL.createObjectURL(await response.blob()),link=document.createElement('a');
+      link.href=url;link.download='Lich_dang_ky_'+week+'.xlsx';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+      setMessage(t('Excel file exported.','Đã xuất file Excel lịch đăng ký.'));
+    }catch(error){setMessage(error instanceof Error?error.message:'Không xuất được file.')}finally{setBusy(false)}
+  }
+
   async function saveCapacity(values: { day: string; capacity: number }[]) {
     setBusy(true); setMessage('');
     try { await api('/capacity', 'PATCH', { departmentId: capacityDepartment, locationId, days: values }, locale); setRevision(value => value + 1); setMessage(t('Daily registration limits saved.', 'Đã lưu số lượng đăng ký theo ngày.')); }
@@ -317,6 +330,7 @@ function WeeklySchedule({ lang = 'vi' }: { lang?: string }) {
         </div>
       </div>
       <Button type="button" variant="outline" className={styles.toolbarButton} disabled={busy || loading} onClick={() => setRevision(value => value + 1)}><AppIcon name={loading ? 'loader-circle' : 'calendar-days'} className={loading ? styles.spin : undefined}/>{t('Refresh', 'Làm mới')}</Button>
+      <Button type="button" variant="outline" disabled={busy||loading||!data} onClick={()=>void exportExcel()}><AppIcon name="file-text"/>{t('Export Excel','Xuất Excel lịch đăng ký')}</Button>
       {data?.ownerAdmin && <Select items={[{ value: '', label: t('All departments', 'Tất cả phòng ban') }, ...departments.map(item => ({ value: item.id, label: item.name }))]} value={departmentId} onValueChange={value => { setDepartmentId(String(value ?? ''));setLocationId('');setFormOpen(false);setEditing(null); setMessage(''); }}>
         <SelectTrigger className={styles.departmentSelect} aria-label={t('Filter by department', 'Lọc phòng ban')}><SelectValue placeholder={t('All departments', 'Tất cả phòng ban')}/></SelectTrigger>
         <SelectContent><SelectItem value="">{t('All departments', 'Tất cả phòng ban')}</SelectItem>{departments.map(item => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>

@@ -459,6 +459,18 @@ async function handle(req:Request){
    const closures=await db.select().from(workScheduleClosures).where(and(eq(workScheduleClosures.week,week),ownerAdmin?(requestedDepartment?eq(workScheduleClosures.departmentId,requestedDepartment):undefined):eq(workScheduleClosures.departmentId,capacityDepartmentId)));
    const registrationStatus=!currentDepartment?'no_department':currentDepartment.status!=='approved'?'pending':!departmentContext?.active?'inactive_department':!assignment?'employee_unassigned':'ready';
    const locations=await db.select().from(workScheduleLocations).where(ownerAdmin?(requestedDepartment?eq(workScheduleLocations.departmentId,requestedDepartment):undefined):eq(workScheduleLocations.departmentId,capacityDepartmentId)).orderBy(workScheduleLocations.name);
+   if(url.searchParams.get('format')){
+    check(url.searchParams.get('format')==='xlsx','VALIDATION');
+    const query=searchEmployee((url.searchParams.get('q')||'').slice(0,120));
+    const filtered=rows.filter(row=>{const person=roster.find(item=>item.id===row.userId);return !query||searchEmployee(row.employeeCode+' '+row.employeeName+' '+(person?.code||'')+' '+(person?.name||'')).includes(query)});
+    check(filtered.length,'NO_SCHEDULE',409);
+    const departmentNames=await db.select({id:departments.id,name:departments.name}).from(departments);
+    const {workScheduleXlsx}=await import('../../../lib/work-schedule-export');
+    const place=locations.find(item=>item.id===selectedLocation);
+    const scope=[requestedDepartment?departmentNames.find(item=>item.id===requestedDepartment)?.name:'',selectedLocation===null?'Tất cả địa điểm':place?.name||'Địa điểm chung / lịch cũ',query?'Tìm kiếm: '+url.searchParams.get('q'):''].filter(Boolean).join(' · ');
+    const bytes=await workScheduleXlsx(week,filtered,locations,departmentNames,scope);
+    return new Response(Buffer.from(bytes),{headers:{'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Content-Disposition':`attachment; filename="Lich_dang_ky_${week}.xlsx"`,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
+   }
    return ok({locations,canDeleteDepartment:ownerAdmin||departmentManager,closures,week,end:addScheduleDays(week,6),rows,employees:roster,capacityDepartmentId,registrationDepartmentId:currentDepartment?.departmentId||'',registrationStatus,capacities:limits,capacityCounts:counts,canManageCapacity:ownerAdmin||departmentManager,viewerId:user.id,canViewDepartment:ownerAdmin||departmentManager,ownerAdmin,canRegister:!!assignment&&!!departmentContext?.active&&departmentContext.status==='approved'});
   }
   if(path[1]==='close'&&path.length===2&&method==='POST'){

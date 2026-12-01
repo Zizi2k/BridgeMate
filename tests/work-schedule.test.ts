@@ -81,3 +81,30 @@ test('independent location quotas count a repeated employee once per site and da
  assert.equal(scheduleCapacityAllows(1,a,'one'),true);
  assert.equal(scheduleCapacityAllows(0,[],'one'),false);
 });
+
+test('weekly XLSX exports employee summary and full location-based shift details',async()=>{
+ const {workScheduleXlsx}=await import('../lib/work-schedule-export.ts');
+ const {default:JSZip}=await import('jszip');
+ const row={id:'a',userId:'employee',departmentId:'d',locationId:'site-a',day:'2026-11-30',start:'2026-11-30T01:00:00Z',end:'2026-11-30T10:00:00Z',breakMinutes:60,employeeCode:'0001CD',employeeName:'Nguyễn Văn A',note:'Ghi chú\nxuống dòng'};
+ const bytes=await workScheduleXlsx('2026-11-30',[row,{...row,id:'b',locationId:'site-b',day:'2026-12-01',start:'2026-12-01T01:00:00Z',end:'2026-12-01T05:00:00Z',breakMinutes:0}],[{id:'site-a',name:'Cơ sở A',address:'123 Nguyễn Trãi'},{id:'site-b',name:'Cơ sở B',address:'456 Lê Lợi'}],[{id:'d',name:'Ban kỹ thuật'}]);
+ const zip=await JSZip.loadAsync(bytes),book=await zip.file('xl/workbook.xml')!.async('string');
+ assert.match(book,/Tong_hop_tuan/);assert.match(book,/Chi_tiet_dang_ky/);assert.match(book,/localSheetId="1"/);
+ const summary=await zip.file('xl/worksheets/sheet1.xml')!.async('string'),details=await zip.file('xl/worksheets/sheet2.xml')!.async('string');
+ assert.match(summary,/0001CD/);assert.match(summary,/Cơ sở A/);assert.match(summary,/Cơ sở B/);assert.match(summary,/<c r="H6"[^>]*><v>12<\/v>/);
+ assert.match(details,/123 Nguyễn Trãi/);assert.match(details,/456 Lê Lợi/);assert.match(details,/Ghi chú\nxuống dòng/);assert.match(details,/ySplit="5"/);assert.match(details,/orientation="landscape"/);assert.match(details,/autoFilter ref="A5:M7"/);
+});
+test('weekly XLSX preserves overnight Vietnam dates and treats notes as literal text',async()=>{
+ const {workScheduleXlsx}=await import('../lib/work-schedule-export.ts');
+ const {default:JSZip}=await import('jszip');
+ const row={id:'a',userId:'employee',departmentId:'d',day:'2026-11-30',start:'2026-11-30T15:00:00Z',end:'2026-11-30T23:00:00Z',breakMinutes:30,employeeCode:'0001CD',employeeName:'Nguyễn Văn A',note:'=HYPERLINK("https://example.com")'};
+ const zip=await JSZip.loadAsync(await workScheduleXlsx('2026-11-30',[row],[],[{id:'d',name:'Ban A'}]));
+ const details=await zip.file('xl/worksheets/sheet2.xml')!.async('string');
+ assert.match(details,/30\/11\/2026, 22:00/);assert.match(details,/01\/12\/2026, 06:00/);
+ assert.match(details,/Địa điểm chung/);assert.match(details,/=HYPERLINK/);assert.doesNotMatch(details,/<f>/);
+});
+test('weekly XLSX omits shifts outside the selected week and reports empty selection',async()=>{
+ const {workScheduleXlsx}=await import('../lib/work-schedule-export.ts');
+ const row={id:'a',userId:'employee',departmentId:'d',day:'2026-11-29',start:'2026-11-29T01:00:00Z',end:'2026-11-29T10:00:00Z',breakMinutes:60,employeeCode:'0001CD',employeeName:'Nguyễn Văn A',note:''};
+ await assert.rejects(()=>workScheduleXlsx('2026-11-30',[row],[],[]),/NO_SCHEDULE/);
+ await assert.rejects(()=>workScheduleXlsx('2026-12-01',[row],[],[]),/INVALID_WEEK/);
+});
