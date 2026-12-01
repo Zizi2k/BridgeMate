@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { actionFetch } from '../lib/action-feedback';
-import { scheduleWeek, addScheduleDays } from '../lib/work-schedule';
+import { scheduleWeek, addScheduleDays, registrationDayPassed } from '../lib/work-schedule';
 import { localDay, netShiftMinutes } from '../lib/attendance';
 import { readScheduleResponse } from '../lib/work-schedule-response';
 import { searchEmployee } from '../lib/department-policy';
@@ -40,8 +40,7 @@ const ERROR_MESSAGES: Record<string, [string, string]> = {
 function text(lang: Language, en: string, vi: string) { return lang === 'vi' ? vi : en; }
 const clock = (value: string) => new Date(Date.parse(value) + 7 * 60 * 60 * 1000).toISOString().slice(11, 16);
 const plannedHours = (rows: any[]) => rows.reduce((sum, row) => sum + netShiftMinutes(row.start, row.end, row.breakMinutes) / 60, 0).toFixed(2);
-const defaultShiftStart = '08:00';
-const defaultShiftTimePassed = (day: string) => new Date(`${day}T${defaultShiftStart}:00+07:00`).getTime() <= Date.now();
+
 
 async function api(path: string, method = 'GET', body?: object, lang: Language = 'vi') {
   const response = await actionFetch('/api/work-schedules' + path, { method, cache: 'no-store', ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
@@ -124,7 +123,7 @@ function WeeklySchedule({ lang = 'vi' }: { lang?: string }) {
           const capacityByDay = result.capacities || [];
           const countByDay = result.capacityCounts || [];
           const hasOpenSeat = Array.from({ length: 7 }, (_, index) => addScheduleDays(weekStart, index)).some(day => {
-            if (day < today || defaultShiftTimePassed(day)) return false;
+            if (day < today || registrationDayPassed(day)) return false;
             const capacity = capacityByDay.find((item: any) => item.departmentId === (result.capacityDepartmentId || ownDepartmentId) && item.day === day)?.capacity;
             const count = Number(countByDay.find((item: any) => item.departmentId === (result.capacityDepartmentId || ownDepartmentId) && item.day === day)?.registered || 0);
             return capacity !== undefined && count < capacity;
@@ -138,7 +137,7 @@ function WeeklySchedule({ lang = 'vi' }: { lang?: string }) {
             const hasSchedules = dayRegistered > 0;
             const dayClosed = closed;
             const past = day < today;
-            const startTimePassed = defaultShiftTimePassed(day);
+            const startTimePassed = registrationDayPassed(day);
             const full = !result.ownerAdmin && !own && (dayCapacity === undefined || dayRegistered >= dayCapacity);
             const allowed = !!result.canRegister && weekEndDate >= today && !past && !startTimePassed && (result.ownerAdmin || !dayClosed) && (result.ownerAdmin || !full);
             return [day, { capacity: dayCapacity, registered: dayRegistered, own, allowed, hasSchedules, shiftRows: rows.filter((row: any) => row.day === day) }];
@@ -202,7 +201,7 @@ function WeeklySchedule({ lang = 'vi' }: { lang?: string }) {
     const registered = Number((data?.capacityCounts || []).find((item: any) => item.departmentId === capacityDepartment && item.day === day)?.registered || 0);
     const already = (data?.rows || []).some((row: any) => row.userId === data?.viewerId && row.departmentId === ownDepartment && row.day === day);
     const isPast = day < today;
-    const startTimePassed = defaultShiftTimePassed(day);
+    const startTimePassed = registrationDayPassed(day);
     const isClosed = ownClosed;
     const full = !ownerAdmin && !already && (ownCapacityFor(day) === undefined || ownCountFor(day) >= ownCapacityFor(day)!);
     const allowed = !!data?.canRegister && weekEnd >= today && !isPast && !startTimePassed && (ownerAdmin || !isClosed) && (ownerAdmin || !full);
@@ -331,7 +330,7 @@ function WeeklySchedule({ lang = 'vi' }: { lang?: string }) {
         : data && <>
           <WeekCalendar periodLabel={weekLabel} days={days} rows={rows} lang={locale} canViewDepartment={!!data.canViewDepartment} selectedDay={selectedDay} viewerId={data.viewerId} dayState={dayState} hours={plannedHours} employeeCount={people.length} registeredEmployeeCount={registeredEmployeeCount} onRegister={startRegistration} canEdit={canEdit} onEdit={startEditing} onDelete={row => setConfirmTarget({ type: 'delete', row })}/>
         </>}
-    {data?.canManageCapacity && <CapacityPanel key={`${week}:${capacityDepartment}`} days={days} departmentId={capacityDepartment} departmentName={departmentName} limits={data.capacities || []} counts={data.capacityCounts || []} busy={busy} lang={locale} closed={capacityClosed} canEdit={!!data.canManageCapacity} onSave={saveCapacity} onCloseWeek={() => setConfirmTarget({ type: 'close' })} onReopenWeek={() => setConfirmTarget({ type: 'reopen' })}/>}
+    {data?.canManageCapacity && <CapacityPanel key={`${week}:${capacityDepartment}`} days={days} departmentId={capacityDepartment} departmentName={departmentName} limits={data.capacities || []} counts={data.capacityCounts || []} busy={busy} lang={locale} closed={capacityClosed} canEdit={!!data.canManageCapacity} onSave={saveCapacity} onCloseWeek={() => setConfirmTarget({ type: 'close' })} onReopenWeek={ownerAdmin ? () => setConfirmTarget({ type: 'reopen' }) : undefined}/>}
     {data && !data.canRegister && !data.ownerAdmin && <div className={styles.closedBanner}><AppIcon name="shield-check"/>{data.registrationStatus === 'pending' ? t('Your account is waiting for a workspace admin to approve your department request.', 'Tài khoản của bạn đang chờ admin không gian làm việc duyệt yêu cầu phòng ban.') : data.registrationStatus === 'employee_unassigned' ? t('A workspace admin needs to assign your employee code before you can register a shift.', 'Admin không gian làm việc cần cấp mã nhân viên trước khi bạn đăng ký ca.') : t('An approved department and employee code are required before you can register a shift.', 'Cần phòng ban được duyệt và mã nhân viên trước khi bạn đăng ký ca.')}</div>}
     {data && !people.length && <div className={styles.emptyState}><AppIcon name="users"/><strong>{t('No employees or shifts match this view.', 'Không có nhân viên hoặc ca làm phù hợp với bộ lọc.')}</strong></div>}
 

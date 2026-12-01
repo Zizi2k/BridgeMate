@@ -57,13 +57,6 @@
       "when": 1793289820324,
       "tag": "0007_stale_kree",
       "breakpoints": true
-    },
-    {
-      "idx": 8,
-      "version": "5",
-      "when": 1796016965560,
-      "tag": "0008_glamorous_colossus",
-      "breakpoints": true
     }
   ]
 }

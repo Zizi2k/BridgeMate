@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {scheduleWeek,addScheduleDays,plannedShift,scheduleOverlaps,scheduleCapacityAllows,validScheduleCapacity} from '../lib/work-schedule.ts';
+import {scheduleWeek,addScheduleDays,plannedShift,scheduleOverlaps,scheduleCapacityAllows,validScheduleCapacity,canReopenSchedule,registrationDayPassed} from '../lib/work-schedule.ts';
 const now=new Date('2026-11-26T00:00:00Z');
 const input={day:'2026-11-30',start:'08:00',end:'17:00',overnight:false,breakMinutes:60,note:'Lắp đặt tại công trình A'};
 test('week starts Monday, including Sunday and month/year boundaries',()=>{
@@ -46,3 +46,15 @@ test('schedule requests handle empty and HTML error responses without raw JSON e
 });
 
  test('closed schedules permit only admin changes, including managers own reservations',async()=>{const {canChangeSchedule,plannedShift}=await import('../lib/work-schedule.ts');assert.equal(canChangeSchedule(false,true,true),false);assert.equal(canChangeSchedule(false,false,true),false);assert.equal(canChangeSchedule(true,false,true),true);assert.equal(canChangeSchedule(false,true,false),true);assert.equal(canChangeSchedule(false,false,false),false);const shift={day:'2026-01-01',start:'08:00',end:'12:00',overnight:false,breakMinutes:0,note:''};assert.throws(()=>plannedShift(shift,new Date('2026-11-30')),/SCHEDULE_PAST/);assert.equal(plannedShift(shift,new Date('2026-11-30'),true).minutes,240)});
+
+test('only owner admin may reopen a closed schedule',()=>{
+ assert.equal(canReopenSchedule(false),false);
+ assert.equal(canReopenSchedule(true),true);
+});
+test('today stays available for a future afternoon shift after 08:00',()=>{
+ const morning=new Date('2026-11-26T03:00:00Z');
+ assert.equal(registrationDayPassed('2026-11-26',morning),false);
+ assert.equal(registrationDayPassed('2026-11-25',morning),true);
+ assert.equal(registrationDayPassed('2026-11-27',morning),false);
+ assert.equal(plannedShift({...input,day:'2026-11-26',start:'13:30'},morning).start,'2026-11-26T06:30:00.000Z');
+});

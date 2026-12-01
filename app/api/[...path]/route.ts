@@ -7,7 +7,7 @@ import {isLayout} from '../../../lib/appearance';
 import {tokenDigest,validVerificationToken} from '../../../lib/email-verification';
 import {shiftRateInput} from '../../../lib/attendance-rates';
 import {attendanceKind,regularAttendanceExists} from '../../../lib/attendance-kind';
-import {scheduleWeek,addScheduleDays,plannedShift,scheduleOverlaps,scheduleCapacityAllows,validScheduleCapacity,canChangeSchedule} from '../../../lib/work-schedule';
+import {scheduleWeek,addScheduleDays,plannedShift,scheduleOverlaps,scheduleCapacityAllows,validScheduleCapacity,canChangeSchedule,canReopenSchedule} from '../../../lib/work-schedule';
 import {clockLocation,clockPhoto} from '../../../lib/clock-proof';
 import {readAttendanceXlsx,previewAttendanceImport,IMPORT_MAX_BYTES} from '../../../lib/attendance-import';
 import {buildAttendanceReport} from '../../../lib/attendance-report';
@@ -25,7 +25,7 @@ import {validReportYear,payrollReportKey,payrollIdentityKey} from '../../../lib/
 import {canManageDepartment,searchEmployee} from '../../../lib/department-policy';
 import {MAX_EVIDENCE_BYTES,imageFilenameAllowed,evidenceExpiry,evidencePreviewMime,canUploadEvidence,canReplaceEvidence,canRequestEvidenceChange} from '../../../lib/attendance-evidence';
 import {purgeAttendancePhotos} from '../../../lib/attendance-photo-cleanup';
-import {localDay,shiftMinutes,netShiftMinutes,monthMinutes} from '../../../lib/attendance';
+import {localDay,shiftMinutes,netShiftMinutes,monthMinutes,findOpenAttendance} from '../../../lib/attendance';
 import {attendancePayroll,closeAttendanceMonths} from '../../../lib/attendance-payroll';
 import {aptisPhotoKey,aptisPhotoSlots} from '../../../lib/aptis-photos';
 import aptisVocabulary from '../../../lib/data/aptis-vocabulary.json';
@@ -452,7 +452,7 @@ async function handle(req:Request){
    return ok({closed:true});
   }
   if(path[1]==='close'&&path.length===2&&method==='DELETE'){
-   check(ownerAdmin||departmentManager,'FORBIDDEN',403);
+   check(canReopenSchedule(ownerAdmin),'FORBIDDEN',403);
    const departmentId=str(body.departmentId,36);check(ownerAdmin||departmentId===currentDepartment?.departmentId,'FORBIDDEN',403);
    check(typeof body.week==='string','INVALID_WEEK');let week:string;try{week=scheduleWeek(body.week)}catch{throw new ApiError('INVALID_WEEK')}
    const [department]=await db.select().from(departments).where(and(eq(departments.id,departmentId),eq(departments.active,1)));check(department,'DEPARTMENT_REQUIRED',403);
@@ -873,7 +873,7 @@ async function handle(req:Request){
     currentDepartment?db.select({name:departments.name}).from(departments).where(eq(departments.id,currentDepartment.departmentId)):Promise.resolve([]),
    ]);
    const pendingPhotos=rows.length?await db.select({entryId:attendancePhotos.entryId}).from(evidenceChangeRequests).innerJoin(attendancePhotos,eq(attendancePhotos.id,evidenceChangeRequests.photoId)).where(and(eq(evidenceChangeRequests.status,'pending'),gt(attendancePhotos.expiresAt,now()),inArray(attendancePhotos.entryId,rows.map(row=>row.id)))):[];
-   return ok({mailConfigured:ownerAdmin?attendanceMailConfigured():undefined,photoChangeEntryIds:[...new Set(pendingPhotos.map(row=>row.entryId))],rows:rows.filter(row=>row.day.startsWith(period)),employees,currentUserId:user.id,admin:ownerAdmin||departmentManager,ownerAdmin,departmentName:department[0]?.name||null,activeShift:rows.find(row=>row.userId===user.id&&row.day===localDay()&&!row.end)||null});
+   return ok({mailConfigured:ownerAdmin?attendanceMailConfigured():undefined,photoChangeEntryIds:[...new Set(pendingPhotos.map(row=>row.entryId))],rows:rows.filter(row=>row.day.startsWith(period)),employees,currentUserId:user.id,admin:ownerAdmin||departmentManager,ownerAdmin,departmentName:department[0]?.name||null,activeShift:findOpenAttendance(rows.filter(row=>row.userId===user.id))||null});
   }
   if(path[1]==='preview'||path[1]==='sync'){
    check(ownerAdmin||departmentManager,'FORBIDDEN',403);check(method==='POST');
@@ -910,13 +910,13 @@ async function handle(req:Request){
    const result=await db.transaction(async tx=>{
     await tx.select().from(employeeAssignments).where(eq(employeeAssignments.userId,user.id)).for('update');
     const rows=await tx.select().from(attendanceEntries).where(eq(attendanceEntries.userId,user.id)).for('update');
-    const day=localDay(),opened=rows.find(row=>!row.end&&row.day===day),time=now(),entryId=opened?.id||uid();
+    const day=localDay(),opened=findOpenAttendance(rows),time=now(),entryId=opened?.id||uid();
     const breakMinutes=body.breakMinutes??opened?.breakMinutes??0;
     check(Number.isInteger(breakMinutes)&&breakMinutes>=0&&breakMinutes<=1440,'INVALID_BREAK');
     const existingPhotos=opened?await tx.select({id:attendancePhotos.id}).from(attendancePhotos).where(and(eq(attendancePhotos.entryId,opened.id),gt(attendancePhotos.expiresAt,time))):[];check(existingPhotos.length<10,'PHOTO_LIMIT');
     if(body.action==='in'){
      check(!opened&&(type.kind==='other'||!regularAttendanceExists(rows,localDay())),'ALREADY_CLOCKED',409);
-     check(!overlapsAttendance(time,new Date(Date.parse(time)+1).toISOString(),rows.filter(row=>row.end!==null||row.day===day)),'ATTENDANCE_OVERLAP',409);
+     check(!overlapsAttendance(time,new Date(Date.parse(time)+1).toISOString(),rows),'ATTENDANCE_OVERLAP',409);
      await tx.insert(attendanceEntries).values({id:entryId,userId:user.id,day,regularDay:type.kind==='regular'?day:null,...type,start:time,breakMinutes,locations:{in:location},reason:workReason,updatedBy:user.id,updatedAt:time});
     }else{
      check(opened,'NO_OPEN_SHIFT',409);check(opened.kind===type.kind,'ACTIVE_SHIFT_KIND',409);check(!overlapsAttendance(opened.start,time,rows.filter(row=>row.id!==opened.id)),'ATTENDANCE_OVERLAP',409);try{shiftMinutes(opened.start,time)}catch{throw new ApiError('INVALID_SHIFT')}

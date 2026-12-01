@@ -96,7 +96,7 @@
 }
 
 .board :global(.task-card h3) { font-size: .86rem; }
-.board :global(.task-card > p) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.board :global(.task-card > p) { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
 .board :global(.task-list > button) { min-height: 4rem; }
 .board :global(.add-task) { margin-top: .2rem; }
 
