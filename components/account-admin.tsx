@@ -1,4 +1,5 @@
 'use client';
+import {DepartmentChoices,type Membership} from './department-membership';
 import AccountBankPanel from './account-bank';
 import {actionFetch} from '../lib/action-feedback';
 import {PasswordRecoveryAdmin} from './password-recovery';
@@ -10,7 +11,7 @@ import {modules,restrictedModules,moduleLabels,type Module,type Permission} from
 import {AptisBank} from './aptis';
 import {PrintTemplateEditor} from './print-payroll';
 
-type Account={id:string;name:string;email:string;accountRole:'admin'|'manager'|'member';employeeCode?:string;employeeName?:string;rate?:number;departmentId?:string;departmentStatus?:string;suspended:boolean;permissions:Partial<Record<Module,Permission>>};
+type Account={id:string;name:string;email:string;accountRole:'admin'|'manager'|'member';employeeCode?:string;employeeName?:string;rate?:number;departmentId?:string;departmentStatus?:string;departments?:Membership[];suspended:boolean;permissions:Partial<Record<Module,Permission>>};
 
 async function request(path:string, body?:object,method='PATCH'){
  const response=await actionFetch('/api/admin/accounts'+path,body?{
@@ -115,12 +116,12 @@ export default function AccountAdmin({lang,ownerAdmin=false}:{lang:string;ownerA
 }
 
 function EmployeeSetup({account,departments,saved}:{account:Account;departments:Department[];saved:(value:Partial<Account>)=>void}){
- const [departmentId,setDepartmentId]=useState(account.departmentId||'');
+ const [departmentIds,setDepartmentIds]=useState(account.departments?.map(row=>row.id)||(account.departmentId?[account.departmentId]:[]));
  const [code,setCode]=useState(account.employeeCode||''),[name,setName]=useState(account.employeeName||account.name),[rate,setRate]=useState(account.rate||0),[manager,setManager]=useState(account.accountRole==='manager'),[status,setStatus]=useState('');
- return <form onSubmit={async e=>{e.preventDefault();try{await request('/'+account.id,{employeeCode:code,employeeName:name,rate,manager,departmentId});saved({departmentId,departmentStatus:'approved',employeeCode:code,employeeName:name,rate,accountRole:manager?'manager':'member'});setStatus('Đã lưu')}catch{setStatus('Không lưu được. Kiểm tra mã nhân viên có trùng không.')}}}>
+ return <form onSubmit={async e=>{e.preventDefault();try{await request('/'+account.id,{employeeCode:code,employeeName:name,rate,manager,departmentIds});saved({departmentId:departmentIds[0]||'',departments:departmentIds.map(id=>({id,status:'approved'})),departmentStatus:'approved',employeeCode:code,employeeName:name,rate,accountRole:manager?'manager':'member'});setStatus('Đã lưu')}catch{setStatus('Không lưu được. Kiểm tra mã nhân viên có trùng không.')}}}>
  <h4>Thông tin nhân viên và quyền quản lý</h4>
  <p>{account.departmentStatus==='pending'?'Đang chờ admin xác nhận phòng ban.':''}</p>
- <label>Phòng ban <select value={departmentId} required={manager} onChange={e=>setDepartmentId(e.target.value)}><option value="">Chưa phân phòng ban</option>{departments.filter(row=>row.active||row.id===departmentId).map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
+ <fieldset><legend>Phòng ban (chọn nhiều)</legend><DepartmentChoices departments={departments.filter(row=>row.active||departmentIds.includes(row.id))} selected={departmentIds} onChange={setDepartmentIds}/></fieldset>
  <label>Mã nhân viên <input required maxLength={32} value={code} onChange={e=>setCode(e.target.value.toUpperCase())}/></label>
  <label>Tên nhân viên <input required maxLength={120} value={name} onChange={e=>setName(e.target.value)}/></label>
  <label>Lương mỗi giờ (đ) <input required type="number" min={0} max={1000000000} value={rate} onChange={e=>setRate(Number(e.target.value))}/></label>

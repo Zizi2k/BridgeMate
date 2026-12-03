@@ -1,4 +1,5 @@
 'use client';
+import {DepartmentChoices} from './department-membership';
 import ManagementCommissionEditor from './management-commission-editor';
 import AccountBankPanel from './account-bank';
 import {actionFetch} from '../lib/action-feedback';
@@ -20,10 +21,10 @@ export async function departmentRequest(path:string,method='GET',body?:object,la
  const json=await res.json();if(!res.ok)throw Error(res.status===403?(lang==='vi'?'Bạn chưa được admin xác nhận phòng ban hoặc cấp quyền cho thao tác này.':'An admin must approve your department or access before you can continue.'):(lang==='vi'?'Không thực hiện được. Kiểm tra thông tin và thử lại.':'Could not complete this request. Check your information and try again.'));return json.data;
 }
 export function DepartmentGate({lang='vi',onSelected,onLogout}:{lang?:string;onSelected:()=>Promise<void>;onLogout:()=>Promise<void>}){
- const [departments,setDepartments]=useState<Department[]>([]),[selected,setSelected]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[retry,setRetry]=useState(0);
+ const [departments,setDepartments]=useState<Department[]>([]),[selected,setSelected]=useState<string[]>([]),[error,setError]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[retry,setRetry]=useState(0);
  const t=(en:string,vi:string)=>lang==='vi'?vi:en;
  useEffect(()=>{let active=true;setLoading(true);departmentRequest('departments','GET',undefined,lang).then(rows=>{if(active)setDepartments(rows)}).catch(e=>{if(active)setError(e.message)}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[retry,lang]);
- async function submit(event:React.FormEvent<HTMLFormElement>){event.preventDefault();if(!selected)return;setBusy(true);setError('');try{await departmentRequest('departments/select','POST',{departmentId:selected},lang);await onSelected()}catch(e){setError(e instanceof Error?e.message:t('Could not confirm this department. Please try again.','Không xác nhận được phòng ban. Vui lòng thử lại.'))}finally{setBusy(false)}}
+ async function submit(event:React.FormEvent<HTMLFormElement>){event.preventDefault();if(!selected.length)return;setBusy(true);setError('');try{await departmentRequest('departments/select','POST',{departmentIds:selected},lang);await onSelected()}catch(e){setError(e instanceof Error?e.message:t('Could not confirm this department. Please try again.','Không xác nhận được phòng ban. Vui lòng thử lại.'))}finally{setBusy(false)}}
  async function logout(){setBusy(true);setError('');try{await onLogout()}catch(e){setError(e instanceof Error?e.message:t('Could not log out. Please try again.','Không thể đăng xuất. Vui lòng thử lại.'))}finally{setBusy(false)}}
  return <main className={gateStyles.page}>
   <div className={gateStyles.glow} aria-hidden="true"/>
@@ -36,16 +37,13 @@ export function DepartmentGate({lang='vi',onSelected,onLogout}:{lang?:string;onS
     <p className={gateStyles.description}>{t('Choose the department you work with. An admin will approve it before enabling attendance and department payroll access.','Chọn phòng ban bạn đang cộng tác. Admin sẽ xác nhận trước khi cấp quyền chấm công và xem bảng lương phòng ban.')}</p>
     <form className={gateStyles.form} onSubmit={submit}>
      <label htmlFor="department-select">{t('Department','Phòng ban')}</label>
-     <Select items={departments.map(row=>({value:row.id,label:row.name}))} value={selected} onValueChange={value=>{if(typeof value==='string')setSelected(value)}}>
-      <SelectTrigger id="department-select" className={gateStyles.select} aria-label={t('Choose a department','Chọn phòng ban')} disabled={loading||busy||departments.length===0}><SelectValue placeholder={loading?t('Loading departments…','Đang tải phòng ban…'):t('Choose a department','Chọn phòng ban')}/></SelectTrigger>
-      <SelectContent className={gateStyles.options}>{departments.map(row=><SelectItem key={row.id} value={row.id}>{row.name}</SelectItem>)}</SelectContent>
-     </Select>
+     <DepartmentChoices departments={departments} selected={selected} onChange={setSelected} disabled={busy||loading}/>
      {loading&&<p className={gateStyles.status} role="status"><span className={gateStyles.spinner}/>{t('Loading departments…','Đang tải danh sách phòng ban…')}</p>}
      {!loading&&!departments.length&&!error&&<div className={gateStyles.empty} role="status"><AppIcon name="circle-question-mark"/><div><strong>{t('No departments yet','Chưa có phòng ban')}</strong><span>{t('Contact an admin to create a department, then try again.','Vui lòng liên hệ admin để tạo phòng ban rồi thử lại.')}</span></div></div>}
      {error&&<div className={gateStyles.error} role="alert"><AppIcon name="circle-question-mark"/><span>{error}</span>{!loading&&<button type="button" onClick={()=>{setError('');setRetry(value=>value+1)}}>{t('Try again','Thử lại')}</button>}</div>}
      <div className={gateStyles.permission}><AppIcon name="shield-check"/><span>{t('An admin must approve your request before attendance and payroll access are enabled.','Admin sẽ xác nhận yêu cầu trước khi quyền chấm công và xem lương được bật.')}</span></div>
      <div className={gateStyles.actions}>
-      <Button type="submit" variant="primary" size="large" disabled={busy||loading||!selected||!departments.length}>{busy?<span className={gateStyles.spinnerLight}/>:null}{busy?t('Confirming…','Đang xác nhận…'):t('Confirm department','Xác nhận phòng ban')}<AppIcon name="arrow-right"/></Button>
+      <Button type="submit" variant="primary" size="large" disabled={busy||loading||!selected.length||!departments.length}>{busy?<span className={gateStyles.spinnerLight}/>:null}{busy?t('Confirming…','Đang xác nhận…'):t('Confirm department','Xác nhận phòng ban')}<AppIcon name="arrow-right"/></Button>
       <Button type="button" variant="outline" size="large" disabled={busy} onClick={()=>void logout()}><AppIcon name="log-out"/>{t('Log out','Đăng xuất')}</Button>
      </div>
     </form>

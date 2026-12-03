@@ -28,7 +28,7 @@ test('allocates a lunch deduction across month boundaries exactly once',()=>{
  const start='2026-11-30T23:00:00+07:00',end='2026-12-01T02:00:00+07:00';
  const november=monthMinutes('2026-11-30',start,end,'2026-11',45);
  const december=monthMinutes('2026-11-30',start,end,'2026-12',45);
- assert.equal(november,45);assert.equal(december,90);assert.equal(november+december,135);
+ assert.equal(november,30);assert.equal(december,120);assert.equal(november+december,150);
  assert.equal(monthMinutes('2026-11-30',start,end,'2026-10',45),0);
 });
 
@@ -42,14 +42,14 @@ test('attendance rounds checkin within ten minutes and checkout to the nearest h
  const d=(time:string)=>`2026-11-01T${time}+07:00`;
  assert.equal(payableShiftMinutes(d('08:10:00'),d('11:20:00')),210);
  assert.equal(payableShiftMinutes(d('08:01:00'),d('16:50:00'),60),480);
- assert.equal(payableShiftMinutes(d('08:10:01'),d('11:19:59')),199);
- assert.equal(payableShiftMinutes(d('08:40:00'),d('09:50:00')),90);
+ assert.equal(payableShiftMinutes(d('08:10:01'),d('11:19:59')),210);
+ assert.equal(payableShiftMinutes(d('08:40:00'),d('09:50:00')),60);
  assert.equal(netShiftMinutes(d('08:10:00'),d('11:20:00')),190);
  assert.equal(attendanceBounds(d('08:10:00'),d('11:20:00')).start,Date.parse(d('08:00:00')));
 });
 test('rounded month allocations conserve credited minutes across midnight',()=>{
  const start='2026-11-30T23:40:00+07:00',end='2026-12-01T00:20:00+07:00';
- assert.equal(monthMinutes('2026-11-30',start,end,'2026-11'),30);
+ assert.equal(monthMinutes('2026-11-30',start,end,'2026-11'),0);
  assert.equal(monthMinutes('2026-11-30',start,end,'2026-12'),30);
 });
 
@@ -108,17 +108,13 @@ test('pending day earns neither hourly nor fixed session wages',async()=>{
  assert.equal(attendanceShiftPay([shift,{...late,approvalStatus:'approved'}],'2026-11',32000).total,1000000);
 });
 
-test('checkin rounds in both directions only within inclusive ten-minute windows',()=>{
+test('checkin always follows the requested 11 and 40 minute cutoffs',()=>{
  const d=(time:string)=>`2026-11-01T${time}+07:00`;
- for(const [raw,credited] of [['07:50:00','08:00:00'],['08:10:00','08:00:00'],['08:20:00','08:30:00'],['08:40:00','08:30:00'],['08:10:01','08:10:01'],['08:19:59','08:19:59']]){
-  assert.equal(attendanceBounds(d(raw),d('17:00:00')).start,Date.parse(d(credited)));
- }
+ for(const [raw,credited] of [['07:50:00','08:00:00'],['08:00:00','08:00:00'],['08:10:59','08:00:00'],['08:11:00','08:30:00'],['08:19:59','08:30:00'],['08:29:59','08:30:00'],['08:30:00','08:30:00'],['08:39:59','08:30:00'],['08:40:00','09:00:00'],['08:59:59','09:00:00']])assert.equal(attendanceBounds(d(raw),d('17:00:00')).start,Date.parse(d(credited)),raw);
 });
-test('checkout uses nearest half-hour with exact quarter-hour ties to the previous mark',()=>{
+test('checkout compares whole clock minutes at 16 and 46 and credits only half hours',()=>{
  const d=(time:string)=>`2026-11-01T${time}+07:00`;
- for(const [raw,credited] of [['17:15:00','17:00:00'],['17:15:01','17:30:00'],['17:20:00','17:30:00'],['17:45:00','17:30:00'],['17:45:01','18:00:00']]){
-  assert.equal(attendanceBounds(d('08:00:00'),d(raw)).end,Date.parse(d(credited)));
- }
+ for(const [raw,credited] of [['17:01:00','17:00:00'],['17:15:59','17:00:00'],['17:16:00','17:30:00'],['17:29:59','17:30:00'],['17:31:00','17:30:00'],['17:45:59','17:30:00'],['17:46:00','18:00:00'],['18:00:00','18:00:00']])assert.equal(attendanceBounds(d('08:00:00'),d(raw)).end,Date.parse(d(credited)),raw);
 });
 test('rounding short shifts and lunch deductions never creates negative paid hours',()=>{
  const d=(time:string)=>`2026-11-01T${time}+07:00`;
@@ -128,7 +124,19 @@ test('rounding short shifts and lunch deductions never creates negative paid hou
 });
 test('new rounding conserves paid minutes across month boundaries with lunch',()=>{
  const start='2026-11-30T23:50:00+07:00',end='2026-12-01T00:45:00+07:00';
- assert.equal(payableShiftMinutes(start,end,15),15);
+ assert.equal(payableShiftMinutes(start,end,15),30);
  assert.equal(monthMinutes('2026-11-30',start,end,'2026-11',15),0);
- assert.equal(monthMinutes('2026-11-30',start,end,'2026-12',15),15);
+ assert.equal(monthMinutes('2026-11-30',start,end,'2026-12',15),30);
+});
+
+test('all clock minutes and second offsets produce half-hour credited attendance',()=>{
+ for(let minute=0;minute<60;minute++)for(const second of [0,1,59]){
+  const start=`2026-11-01T08:${String(minute).padStart(2,'0')}:${String(second).padStart(2,'0')}+07:00`;
+  const end=`2026-11-01T17:${String(minute).padStart(2,'0')}:${String(second).padStart(2,'0')}+07:00`;
+  for(const lunch of [0,15,30,45,60,90])assert.equal(monthMinutes('2026-11-01',start,end,'2026-11',lunch)%30,0);
+ }
+});
+test('payroll examples use seven, seven and a half or eight hours with lunch',()=>{
+ const d=(time:string)=>`2026-11-01T${time}:00+07:00`;
+ for(const [start,end,hours] of [['08:11','17:15',7.5],['08:40','17:15',7],['08:40','17:45',7.5],['08:59','18:00',8]] as const)assert.equal(payableShiftMinutes(d(start),d(end),60)/60,hours);
 });

@@ -1,11 +1,12 @@
-import {payableAttendance} from './attendance-approval';
-import {attendanceShiftPay} from './attendance-rates';
-import {priceApprovedReplacements,type WorkDetail} from './daily-work';
+import {attendanceDepartments} from './department-membership.ts';
+import {payableAttendance} from './attendance-approval.ts';
+import {attendanceShiftPay} from './attendance-rates.ts';
+import {priceApprovedReplacements,type WorkDetail} from './daily-work.ts';
 import {createHash} from 'node:crypto';
 import {and,eq,lt} from 'drizzle-orm';
-import {getDb} from '../db';
-import {attendanceEntries,employeeAssignments,payrollEntries,accountDepartments} from '../db/schema';
-import {localDay,monthMinutes,ATTENDANCE_ROUNDING_VERSION} from './attendance';
+import {getDb} from '../db/index.ts';
+import {attendanceEntries,employeeAssignments,payrollEntries,accountDepartments} from '../db/schema.ts';
+import {localDay,monthMinutes,ATTENDANCE_ROUNDING_VERSION} from './attendance.ts';
 export async function attendancePayroll(period:string,commit=false,onlyMissing=false,departmentId?:string,employeeId?:string,keepRate=false){
  const db=getDb();
  const employees=await db.select().from(employeeAssignments);
@@ -13,15 +14,20 @@ export async function attendancePayroll(period:string,commit=false,onlyMissing=f
  const result:Array<Record<string,any>>=[];
  for(const employee of employees){
   if(employeeId&&employee.userId!==employeeId)continue;
-  const employeeDepartment=memberships.find(row=>row.userId===employee.userId)?.departmentId||'';
+  const priorEntries=await db.select({departmentId:attendanceEntries.departmentId}).from(attendanceEntries).where(eq(attendanceEntries.userId,employee.userId));
+  const departmentIds=attendanceDepartments(employee.userId,memberships,priorEntries);
+  for(const employeeDepartment of departmentIds){
   if(departmentId&&employeeDepartment!==departmentId)continue;
   await db.transaction(async tx=>{
   const [freshEmployee]=await tx.select().from(employeeAssignments).where(eq(employeeAssignments.userId,employee.userId)).for('update');if(!freshEmployee)return;
-  const entries=await tx.select().from(attendanceEntries).where(and(eq(attendanceEntries.userId,employee.userId),lt(attendanceEntries.day,period+'-32')));
+  const entries=await tx.select().from(attendanceEntries).where(and(eq(attendanceEntries.userId,employee.userId),eq(attendanceEntries.departmentId,employeeDepartment),lt(attendanceEntries.day,period+'-32')));
   const shifts=payableAttendance(entries).filter(row=>row.userId===employee.userId&&row.end);
   const minutes=shifts.reduce((sum,row)=>sum+monthMinutes(row.day,row.start,row.end!,period,row.breakMinutes),0);
-  const id=createHash('sha256').update('attendance:'+employee.userId+':'+period).digest('hex').slice(0,36);
+  const legacyId=createHash('sha256').update('attendance:'+employee.userId+':'+period).digest('hex').slice(0,36);
+  const [legacy]=await tx.select().from(payrollEntries).where(eq(payrollEntries.id,legacyId));
+  const id=legacy&&((legacy.data as any).departmentId||employeeDepartment)===employeeDepartment?legacyId:createHash('sha256').update('attendance:'+employee.userId+':'+period+':'+employeeDepartment).digest('hex').slice(0,36);
   const [existing]=await tx.select().from(payrollEntries).where(eq(payrollEntries.id,id));
+  if(!existing&&!shifts.some(row=>monthMinutes(row.day,row.start,row.end!,period,row.breakMinutes)>0))return;
   const previous=(existing?.data||{}) as Record<string,any>;
   const payrollDepartment=previous.departmentId||employeeDepartment;
   if(departmentId&&payrollDepartment!==departmentId)return;
@@ -40,6 +46,7 @@ export async function attendancePayroll(period:string,commit=false,onlyMissing=f
   if(commit)for(const work of works){const old=work.data as any,detail=details.find(item=>item.id===work.id)!;await tx.update(payrollEntries).set({data:{...old,total:detail.amount,balance:detail.amount,profit:-detail.amount,workDetails:[detail]}}).where(eq(payrollEntries.id,work.id))}
   result.push({...data,id,total:data.total+details.reduce((sum,item)=>sum+item.amount,0),balance:data.total+details.reduce((sum,item)=>sum+item.amount,0)-data.advance,hours:data.hours+details.filter(item=>item.kind==='extra').reduce((sum,item)=>sum+item.minutes/60,0),workDetails:[...priced.details,...details]});
   });
+  }
  }
  return result;
 }

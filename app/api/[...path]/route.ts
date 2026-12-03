@@ -1,3 +1,4 @@
+import {departmentSelection} from '../../../lib/department-membership';
 import {teamLinkInput,canEditTeamLink} from '../../../lib/team-links';
 import {accountBank,canEditAccountBank} from '../../../lib/account-bank';
 import {bulkSalaryInput} from '../../../lib/bulk-salary';
@@ -82,7 +83,9 @@ async function handle(req:Request){
  const body:any=method==='GET'?{}:await req.json().catch(()=>{throw new ApiError('VALIDATION')});
  check(body&&typeof body==='object'&&!Array.isArray(body));
  check(JSON.stringify(body).length<(path[0]==='attendance-import'?4300000:path[0]==='attendance'&&(path[2]==='photos'||path[1]==='clock'||path[1]==='supplement')?4300000:path[0]==='personal'&&path[1]==='links'?830000:path[0]==='profiles'&&method==='PATCH'?180000:(path[0]==='quiz'&&path[1]==='import'||path[0]==='aptis'&&['bank','photo'].includes(path[1]))?2900000:path[0]==='quiz'&&path[1]==='questions'?1800000:30000),'TOO_LARGE',413);
- async function userSummary(u:any){const [p]=await db.select({avatar:profiles.avatar,slogan:profiles.slogan}).from(profiles).where(eq(profiles.userId,u.id)).limit(1);const [employee]=await db.select().from(employeeAssignments).where(eq(employeeAssignments.userId,u.id));const [department]=await db.select({id:departments.id,name:departments.name,status:accountDepartments.status}).from(accountDepartments).innerJoin(departments,and(eq(accountDepartments.departmentId,departments.id),eq(departments.active,1))).where(eq(accountDepartments.userId,u.id));return {...publicUser(u),departmentId:department?.id||'',departmentName:department?.name||'',departmentStatus:department?.status||'',accountRole:accountRole(u)==='admin'?'admin':employee?.manager?'manager':accountRole(u),avatar:p?.avatar||'',slogan:p?.slogan||''};}
+ function readDepartments(value:unknown){try{return departmentSelection(value)}catch{throw new ApiError('DEPARTMENT_REQUIRED')}}
+ const selectedDepartment=req.headers.get('cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith('bm_department='))?.slice(14)||'';
+ async function userSummary(u:any){const [p]=await db.select({avatar:profiles.avatar,slogan:profiles.slogan}).from(profiles).where(eq(profiles.userId,u.id)).limit(1);const [employee]=await db.select().from(employeeAssignments).where(eq(employeeAssignments.userId,u.id));const memberships=await db.select({id:departments.id,name:departments.name,status:accountDepartments.status}).from(accountDepartments).innerJoin(departments,and(eq(accountDepartments.departmentId,departments.id),eq(departments.active,1))).where(eq(accountDepartments.userId,u.id)).orderBy(departments.id);if(accountRole(u)==='admin'){const all=await db.select().from(departments).where(eq(departments.active,1)).orderBy(departments.id);memberships.splice(0,memberships.length,...all.map(row=>({id:row.id,name:row.name,status:'approved'})))}const department=memberships.find(row=>row.id===selectedDepartment&&row.status==='approved')||memberships.find(row=>row.status==='approved')||memberships[0];return {...publicUser(u),departments:memberships,departmentId:department?.id||'',departmentName:department?.name||'',departmentStatus:department?.status||'', accountRole:accountRole(u)==='admin'?'admin':employee?.manager?'manager':accountRole(u),avatar:p?.avatar||'',slogan:p?.slogan||''};}
  async function session(u:any,executor:any=db){const id=hex(crypto.getRandomValues(new Uint8Array(32)));await executor.insert(sessions).values({id,userId:u.id,expires:Date.now()+604800000});return ok(await userSummary(u),200,{'Set-Cookie':`bm_session=${id}; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800${url.protocol==='https:'?'; Secure':''}`})}
  if(path[0]==='health'){await db.execute(sql`SELECT 1`);return ok({status:'ok',database:'mysql'})}
  if(path[0]==='auth'){
@@ -179,19 +182,21 @@ async function handle(req:Request){
    });
  }
  const ownerAdmin=accountRole(user)==='admin';
- const [[assignment],[currentDepartment]]=await Promise.all([
+ const [[assignment],departmentMemberships]=await Promise.all([
   db.select().from(employeeAssignments).where(eq(employeeAssignments.userId,user.id)),
-  db.select({departmentId:departments.id,status:accountDepartments.status,active:departments.active}).from(accountDepartments).innerJoin(departments,eq(departments.id,accountDepartments.departmentId)).where(eq(accountDepartments.userId,user.id)),
+  db.select({departmentId:departments.id,status:accountDepartments.status,active:departments.active}).from(accountDepartments).innerJoin(departments,eq(departments.id,accountDepartments.departmentId)).where(eq(accountDepartments.userId,user.id)).orderBy(departments.id),
  ]);
+ if(ownerAdmin){const all=await db.select().from(departments).where(eq(departments.active,1)).orderBy(departments.id);departmentMemberships.splice(0,departmentMemberships.length,...all.map(row=>({departmentId:row.id,status:'approved',active:row.active})))}
+ const currentDepartment=departmentMemberships.find(row=>row.departmentId===selectedDepartment&&row.status==='approved')||departmentMemberships.find(row=>row.status==='approved')||departmentMemberships[0];
  const admin=ownerAdmin;
  async function managementConfigs(conn:any=db):Promise<ManagementCommissionConfig[]>{const rows=await conn.select().from(printSettings).where(like(printSettings.id,'mc-%'));return rows.map((row:any)=>row.data as ManagementCommissionConfig)}
  async function netPayroll(rows:any[],payments:any[],adminView=ownerAdmin,conn:any=db){return applyManagementCommission(settlePayroll(rows,payments),await managementConfigs(conn),adminView)}
- async function visibleEmployees(rows:any[]){if(ownerAdmin||!rows.length)return rows;const configs=await managementConfigs();const memberships=await db.select({userId:accountDepartments.userId,departmentId:accountDepartments.departmentId}).from(accountDepartments).innerJoin(departments,and(eq(departments.id,accountDepartments.departmentId),eq(departments.active,1))).where(and(inArray(accountDepartments.userId,rows.map(row=>row.userId)),eq(accountDepartments.status,'approved')));return rows.map(row=>({...row,rate:Math.max(0,row.rate-departmentFee(configs,memberships.find(member=>member.userId===row.userId)?.departmentId||''))}))}
+ async function visibleEmployees(rows:any[]){if(ownerAdmin||!rows.length)return rows;const configs=await managementConfigs();const memberships=await db.select({userId:accountDepartments.userId,departmentId:accountDepartments.departmentId}).from(accountDepartments).innerJoin(departments,and(eq(departments.id,accountDepartments.departmentId),eq(departments.active,1))).where(and(inArray(accountDepartments.userId,rows.map(row=>row.userId)),eq(accountDepartments.status,'approved')));return rows.map(row=>({...row,rate:Math.max(0,row.rate-departmentFee(configs,currentDepartment?.departmentId||memberships.find(member=>member.userId===row.userId)?.departmentId||''))}))}
 
  const departmentContext=currentDepartment?{...currentDepartment,active:!!currentDepartment.active}:null;
  const departmentManager=!!assignment?.manager&&!!departmentContext?.active&&departmentContext.status==='approved';
- async function employeeDepartment(id:string){return (await db.select({departmentId:accountDepartments.departmentId}).from(accountDepartments).innerJoin(departments,and(eq(departments.id,accountDepartments.departmentId),eq(departments.active,1))).where(and(eq(accountDepartments.userId,id),eq(accountDepartments.status,'approved'))).limit(1))[0]?.departmentId}
- async function managesEmployee(id:string){return canManageDepartment(ownerAdmin,departmentManager,departmentContext,await employeeDepartment(id))}
+ async function employeeDepartment(id:string,preferredDepartment=currentDepartment?.departmentId||''){return (await db.select({departmentId:accountDepartments.departmentId}).from(accountDepartments).innerJoin(departments,and(eq(departments.id,accountDepartments.departmentId),eq(departments.active,1))).where(and(eq(accountDepartments.userId,id),eq(accountDepartments.status,'approved'))).orderBy(sql`CASE WHEN ${accountDepartments.departmentId} = ${preferredDepartment} THEN 0 ELSE 1 END`,accountDepartments.departmentId).limit(1))[0]?.departmentId}
+ async function managesEmployee(id:string,targetDepartmentId?:string){if(ownerAdmin)return true;if(!departmentManager||targetDepartmentId&&targetDepartmentId!==currentDepartment.departmentId)return false;return !!(await db.select({id:accountDepartments.userId}).from(accountDepartments).where(and(eq(accountDepartments.userId,id),eq(accountDepartments.departmentId,currentDepartment.departmentId),eq(accountDepartments.status,'approved'))).limit(1))[0]}
  async function departmentEmployeeIds(){if(!departmentManager)return [];return (await db.select({userId:accountDepartments.userId}).from(accountDepartments).where(and(eq(accountDepartments.departmentId,currentDepartment.departmentId),eq(accountDepartments.status,'approved')))).map(row=>row.userId)}
 
  async function bankInfo(ids:string[]){return ids.length?Object.fromEntries((await db.select().from(accountBanks).where(inArray(accountBanks.userId,[...new Set(ids)]))).map(row=>[row.userId,{bankBin:row.bankBin,bankName:row.bankName,accountNumber:row.accountNumber,accountName:row.accountName}])):{}}
@@ -452,7 +457,7 @@ async function handle(req:Request){
    const selectedLocation=url.searchParams.has('locationId')?url.searchParams.get('locationId')!:null;
    const requestedDepartment=url.searchParams.get('departmentId')||'';check(ownerAdmin||!requestedDepartment||requestedDepartment===currentDepartment?.departmentId,'FORBIDDEN',403);
    const managerIds=departmentManager?await departmentEmployeeIds():[];
-   const roster=await db.select({id:employeeAssignments.userId,code:employeeAssignments.code,name:employeeAssignments.name,departmentId:accountDepartments.departmentId,departmentName:departments.name}).from(employeeAssignments).innerJoin(users,eq(users.id,employeeAssignments.userId)).innerJoin(accountDepartments,and(eq(accountDepartments.userId,users.id),eq(accountDepartments.status,'approved'))).innerJoin(departments,and(eq(departments.id,accountDepartments.departmentId),eq(departments.active,1))).leftJoin(removedAccounts,eq(removedAccounts.userId,users.id)).where(and(eq(users.demo,0),isNull(removedAccounts.userId),ownerAdmin?(requestedDepartment?eq(departments.id,requestedDepartment):undefined):departmentManager?inArray(users.id,managerIds.length?managerIds:['']):eq(users.id,user.id)));
+   const roster=await db.select({id:employeeAssignments.userId,code:employeeAssignments.code,name:employeeAssignments.name,departmentId:accountDepartments.departmentId,departmentName:departments.name}).from(employeeAssignments).innerJoin(users,eq(users.id,employeeAssignments.userId)).innerJoin(accountDepartments,and(eq(accountDepartments.userId,users.id),eq(accountDepartments.status,'approved'))).innerJoin(departments,and(eq(departments.id,accountDepartments.departmentId),eq(departments.active,1))).leftJoin(removedAccounts,eq(removedAccounts.userId,users.id)).where(and(eq(users.demo,0),isNull(removedAccounts.userId),ownerAdmin?(requestedDepartment?eq(departments.id,requestedDepartment):undefined):departmentManager?and(eq(departments.id,currentDepartment.departmentId),inArray(users.id,managerIds.length?managerIds:[''])):and(eq(departments.id,currentDepartment?.departmentId||''),eq(users.id,user.id))));
    const visibleIds=roster.map(person=>person.id);
    const rows=await db.select().from(workSchedules).where(and(eq(workSchedules.deleted,0),selectedLocation===null?undefined:eq(workSchedules.locationId,selectedLocation),sql`${workSchedules.day} >= ${week}`,sql`${workSchedules.day} < ${addScheduleDays(week,7)}`,ownerAdmin?(requestedDepartment?eq(workSchedules.departmentId,requestedDepartment):undefined):departmentManager?and(eq(workSchedules.departmentId,currentDepartment.departmentId),inArray(workSchedules.userId,visibleIds.length?visibleIds:[''])):eq(workSchedules.userId,user.id))).orderBy(workSchedules.day,workSchedules.start,workSchedules.employeeName);
    const capacityDepartmentId=ownerAdmin?(requestedDepartment||currentDepartment?.departmentId||''):currentDepartment?.departmentId||'';
@@ -520,7 +525,7 @@ async function handle(req:Request){
    // Serialize quota changes and registrations so simultaneous requests cannot oversubscribe.
    await tx.select().from(workScheduleCapacityLock).where(eq(workScheduleCapacityLock.id,1)).for('update');
    const [employee]=await tx.select().from(employeeAssignments).where(eq(employeeAssignments.userId,user.id)).for('update');check(((ownerAdmin||departmentManager)&&method==='DELETE'||ownerAdmin&&method!=='POST')||employee,'EMPLOYEE_NOT_ASSIGNED',403);
-   const [membership]=await tx.select({id:departments.id,active:departments.active,status:accountDepartments.status}).from(accountDepartments).innerJoin(departments,eq(departments.id,accountDepartments.departmentId)).where(eq(accountDepartments.userId,user.id));
+   const [membership]=await tx.select({id:departments.id,active:departments.active,status:accountDepartments.status}).from(accountDepartments).innerJoin(departments,eq(departments.id,accountDepartments.departmentId)).where(and(eq(accountDepartments.userId,user.id),eq(accountDepartments.departmentId,currentDepartment?.departmentId||'')));
    const [current]=await tx.select().from(workSchedules).where(eq(workSchedules.id,id)).for('update');
    if(method!=='POST'){
     check(current&&!current.deleted,'NOT_FOUND',404);check(current.version===body.version,'SCHEDULE_CHANGED',409);
@@ -552,12 +557,21 @@ async function handle(req:Request){
  if(path[0]==='departments'){
   check(!user.demo,'FORBIDDEN',403);
   if(method==='GET')return ok(await db.select().from(departments).where(ownerAdmin?undefined:eq(departments.active,1)).orderBy(departments.name));
-  if(path[1]==='select'&&method==='POST'){
-   check(!currentDepartment||currentDepartment.status==='pending','DEPARTMENT_LOCKED',403);
+  if(path[1]==='active'&&method==='POST'){
    const departmentId=str(body.departmentId,36);
-   const [department]=await db.select().from(departments).where(and(eq(departments.id,departmentId),eq(departments.active,1)));check(department,'DEPARTMENT_REQUIRED');
-   // A conditional update prevents a concurrent admin approval from being overwritten.
-   await db.insert(accountDepartments).values({userId:user.id,departmentId,status:'pending'}).onDuplicateKeyUpdate({set:{departmentId:sql`CASE WHEN ${accountDepartments.status} = 'pending' THEN ${departmentId} ELSE ${accountDepartments.departmentId} END`}});
+   check(departmentMemberships.some(row=>row.departmentId===departmentId&&row.active&&row.status==='approved'),'FORBIDDEN',403);
+   return ok({departmentId},200,{'Set-Cookie':`bm_department=${departmentId}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${url.protocol==='https:'?'; Secure':''}`});
+  }
+  if(path[1]==='select'&&method==='POST'){
+   const ids:string[]=Array.isArray(body.departmentIds)?readDepartments(body.departmentIds):[str(body.departmentId,36)];
+   check(ids.length>0&&ids.length<=50);
+   const valid=await db.select().from(departments).where(and(inArray(departments.id,ids),eq(departments.active,1)));check(valid.length===ids.length,'DEPARTMENT_REQUIRED');
+   await db.transaction(async tx=>{
+    await tx.select().from(users).where(eq(users.id,user.id)).for('update');
+    const pending=await tx.select().from(accountDepartments).where(and(eq(accountDepartments.userId,user.id),eq(accountDepartments.status,'pending'))).for('update');
+    for(const row of pending)if(!ids.includes(row.departmentId))await tx.delete(accountDepartments).where(and(eq(accountDepartments.userId,user.id),eq(accountDepartments.departmentId,row.departmentId),eq(accountDepartments.status,'pending')));
+    for(const departmentId of ids)await tx.insert(accountDepartments).values({userId:user.id,departmentId,status:'pending'}).onDuplicateKeyUpdate({set:{userId:user.id}});
+   });
    return ok(await userSummary(user));
   }
   check(ownerAdmin,'FORBIDDEN',403);
@@ -579,7 +593,7 @@ async function handle(req:Request){
   let employeeId=str(body.userId,36);check(await managesEmployee(employeeId),'FORBIDDEN',403);check(!await removed(employeeId),'NOT_FOUND',404);
   const [employee]=await db.select().from(employeeAssignments).where(eq(employeeAssignments.userId,employeeId));check(employee,'EMPLOYEE_NOT_ASSIGNED',404);
   const departmentId=await employeeDepartment(employeeId)||'';check(departmentId,'DEPARTMENT_REQUIRED');
-  const [baseline]=await db.select().from(payrollEntries).where(eq(payrollEntries.id,createHash('sha256').update('attendance:'+employeeId+':'+period).digest('hex').slice(0,36)));
+  const [baseline]=await db.select().from(payrollEntries).where(and(eq(payrollEntries.scopeId,'team:attendance'),sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.recipientId')) = ${employeeId}`,sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.period')) = ${period}`,sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.departmentId')) = ${departmentId}`));
   const base=(baseline?.data||{}) as any;
   check(ownerAdmin||!base.departmentId||base.departmentId===departmentId,'FORBIDDEN',403);
   if(method==='DELETE'&&path[1]){
@@ -587,12 +601,12 @@ async function handle(req:Request){
   }else{
    check(method==='POST'&&!path[1],'NOT_FOUND',404);
    let detail:ReturnType<typeof dailyWork>;try{detail=dailyWork(!ownerAdmin&&body.basis==='hour'?{...body,rate:Number(body.rate)+departmentFee(await managementConfigs(),departmentId)}:body,base.rate??employee.rate,localDay())}catch{throw new ApiError('INVALID_DAILY_WORK')}
-   check(detail.day.startsWith(period),'VALIDATION');const id=str(body.id,36);check(/^[0-9a-f-]{36}$/i.test(id));const requestHash=createHash('sha256').update(JSON.stringify([employeeId,detail.day,detail.title,detail.note,detail.kind,detail.basis,detail.minutes,detail.rate])).digest('hex');
+   check(detail.day.startsWith(period),'VALIDATION');const id=str(body.id,36);check(/^[0-9a-f-]{36}$/i.test(id));const requestHash=createHash('sha256').update(JSON.stringify([employeeId,departmentId,detail.day,detail.title,detail.note,detail.kind,detail.basis,detail.minutes,detail.rate])).digest('hex');
    await db.transaction(async tx=>{
     await tx.select().from(employeeAssignments).where(eq(employeeAssignments.userId,employeeId)).for('update');
     const [existingRequest]=await tx.select().from(payrollEntries).where(eq(payrollEntries.id,id));if(existingRequest){check(existingRequest.scopeId==='team:daily-work'&&(existingRequest.data as any).requestHash===requestHash,'CONFLICT',409);return}
     if(detail.kind==='replace'){
-     const shifts=await tx.select().from(attendanceEntries).where(and(eq(attendanceEntries.userId,employeeId),eq(attendanceEntries.day,detail.day))).for('update');const completed=payableAttendance(shifts).filter(shift=>shift.end&&!shift.payBasis);check(completed.length,'COMPLETED_SHIFT_REQUIRED');
+     const shifts=await tx.select().from(attendanceEntries).where(and(eq(attendanceEntries.userId,employeeId),eq(attendanceEntries.departmentId,departmentId),eq(attendanceEntries.day,detail.day))).for('update');const completed=payableAttendance(shifts).filter(shift=>shift.end&&!shift.payBasis);check(completed.length,'COMPLETED_SHIFT_REQUIRED');
      const rows=await tx.select().from(payrollEntries).where(eq(payrollEntries.scopeId,'team:daily-work'));
      const existing=rows.flatMap(row=>{const d=row.data as any;return d.recipientId===employeeId&&d.workDate===detail.day&&d.workDetails?.[0]?.kind==='replace'?[d.workDetails[0].minutes]:[]});
      check(replacementFits(detail.minutes,existing,completed.reduce((sum,shift)=>sum+monthMinutes(shift.day,shift.start,shift.end!,period,shift.breakMinutes),0)),'WORK_EXCEEDS_SHIFT');
@@ -629,7 +643,7 @@ async function handle(req:Request){
   check((ownerAdmin||departmentManager)&&!user.demo,'FORBIDDEN',403);check(method==='POST'&&path.length===1,'NOT_FOUND',404);
   let input:ReturnType<typeof bulkSalaryInput>;try{input=bulkSalaryInput(body)}catch{throw new ApiError('INVALID_BULK_PAYMENT')}
   check(ownerAdmin||input.departmentId===currentDepartment.departmentId,'FORBIDDEN',403);
-  for(const item of input.items){check(await managesEmployee(item.recipientId),'FORBIDDEN',403);check(await employeeDepartment(item.recipientId)===input.departmentId,'FORBIDDEN',403)}
+  for(const item of input.items){check(await managesEmployee(item.recipientId),'FORBIDDEN',403);check(await employeeDepartment(item.recipientId,input.departmentId)===input.departmentId,'FORBIDDEN',403)}
   const results=await db.transaction(async tx=>{
    const saved=[];
    for(const item of input.items){const args={employeeId:item.recipientId,departmentId:input.departmentId,period:input.period,batchId:item.batchId,kind:input.mode==='advance'?'advance':'salary',amount:item.amount,paidAt:input.paidAt,note:input.note,oldestFirst:false,full:input.mode==='full'};const requestHash=createHash('sha256').update(JSON.stringify(args)).digest('hex');saved.push(await recordSalaryPayment(tx,{...args,requestHash}))}
@@ -766,13 +780,14 @@ async function handle(req:Request){
   if(path[1]==='accounts'&&path.length===2&&method==='GET'){
    const page=Number(url.searchParams.get('page')||1);
    check(Number.isSafeInteger(page)&&page>=1&&page<=10000);
-   const rows=await db.select({id:users.id,name:users.name,email:users.email,demo:users.demo,suspended:accountAccess.suspended,employeeCode:employeeAssignments.code,employeeName:employeeAssignments.name,rate:employeeAssignments.rate,manager:employeeAssignments.manager,departmentId:accountDepartments.departmentId,departmentStatus:accountDepartments.status})
-    .from(users).leftJoin(accountDepartments,eq(users.id,accountDepartments.userId)).leftJoin(employeeAssignments,eq(users.id,employeeAssignments.userId)).leftJoin(accountAccess,eq(users.id,accountAccess.userId))
+   const rows=await db.select({id:users.id,name:users.name,email:users.email,demo:users.demo,suspended:accountAccess.suspended,employeeCode:employeeAssignments.code,employeeName:employeeAssignments.name,rate:employeeAssignments.rate,manager:employeeAssignments.manager})
+    .from(users).leftJoin(employeeAssignments,eq(users.id,employeeAssignments.userId)).leftJoin(accountAccess,eq(users.id,accountAccess.userId))
     .leftJoin(removedAccounts,eq(users.id,removedAccounts.userId))
     .where(and(eq(users.demo,0),isNull(removedAccounts.userId))).orderBy(users.email).limit(26).offset((page-1)*25);
    const visible=rows.slice(0,25);
+   const memberships=visible.length?await db.select().from(accountDepartments).where(inArray(accountDepartments.userId,visible.map(row=>row.id))):[];
    const permissions=visible.length?await db.select().from(moduleApprovals).where(inArray(moduleApprovals.userId,visible.map(row=>row.id))):[];
-   return ok({rows:visible.map(row=>({...publicUser(row),accountRole:accountRole(row)==='admin'?'admin':row.manager?'manager':'member',employeeCode:row.employeeCode,employeeName:row.employeeName,rate:row.rate,departmentId:row.departmentId,departmentStatus:row.departmentStatus,suspended:!!row.suspended,permissions:Object.fromEntries(
+   return ok({rows:visible.map(row=>({...publicUser(row),accountRole:accountRole(row)==='admin'?'admin':row.manager?'manager':'member',employeeCode:row.employeeCode,employeeName:row.employeeName,rate:row.rate,departmentId:memberships.find(item=>item.userId===row.id)?.departmentId,departmentStatus:memberships.some(item=>item.userId===row.id&&item.status==='pending')?'pending':'approved',departments:memberships.filter(item=>item.userId===row.id).map(item=>({id:item.departmentId,status:item.status})),suspended:!!row.suspended,permissions:Object.fromEntries(
     permissions.filter(item=>item.userId===row.id).map(item=>[item.module,item.status]))})),hasMore:rows.length>25});
   }
   if(path[1]==='accounts'&&path.length===3&&(method==='PATCH'||method==='DELETE')){
@@ -785,9 +800,9 @@ async function handle(req:Request){
     check(ownerAdmin,'FORBIDDEN',403);
     const code=normalizeEmployeeCode(str(body.employeeCode,32)),name=str(body.employeeName,120);
     check(employeeCodePattern.test(code)&&Number.isSafeInteger(body.rate)&&body.rate>=0&&body.rate<=1e9&&typeof body.manager==='boolean');
-    const departmentId=typeof body.departmentId==='string'?body.departmentId:'';
-    check(!body.manager||departmentId,'DEPARTMENT_REQUIRED');
-    if(departmentId){const [department]=await db.select().from(departments).where(and(eq(departments.id,departmentId),eq(departments.active,1)));check(department,'DEPARTMENT_REQUIRED')}
+    const departmentIds:string[]=Array.isArray(body.departmentIds)?(body.departmentIds.length?readDepartments(body.departmentIds):[]):typeof body.departmentId==='string'&&body.departmentId?[body.departmentId]:[];
+    check(departmentIds.length<=50&&(!body.manager||departmentIds.length),'DEPARTMENT_REQUIRED');
+    if(departmentIds.length){const valid=await db.select().from(departments).where(and(inArray(departments.id,departmentIds),eq(departments.active,1)));check(valid.length===departmentIds.length,'DEPARTMENT_REQUIRED')}
     const data={code,name,rate:body.rate,manager:body.manager?1:0};
     await db.transaction(async tx=>{
      const [existing]=await tx.select().from(employeeAssignments).where(eq(employeeAssignments.userId,target.id)).for('update');
@@ -795,8 +810,8 @@ async function handle(req:Request){
      check(!duplicate||duplicate.userId===target.id,'EMPLOYEE_CODE_EXISTS',409);
      if(existing)await tx.update(employeeAssignments).set(data).where(eq(employeeAssignments.userId,target.id));
      else await tx.insert(employeeAssignments).values({userId:target.id,...data});
-     if(departmentId)await tx.insert(accountDepartments).values({userId:target.id,departmentId,status:'approved'}).onDuplicateKeyUpdate({set:{departmentId,status:'approved'}});
-     else await tx.delete(accountDepartments).where(eq(accountDepartments.userId,target.id));
+     await tx.delete(accountDepartments).where(eq(accountDepartments.userId,target.id));
+     if(departmentIds.length)await tx.insert(accountDepartments).values(departmentIds.map(departmentId=>({userId:target.id,departmentId,status:'approved'})));
     });
     return ok(null);
    }
@@ -841,7 +856,8 @@ async function handle(req:Request){
   const currentDept=await employeeDepartment(user.id)||'';
   const ownRows=rows.map(row=>({...row.data as Record<string,any>,id:row.id,departmentId:(row.data as any).departmentId||currentDept}));
   const payments=await db.select().from(salaryPayments).where(and(eq(salaryPayments.recipientId,user.id),sql`${salaryPayments.period} <= ${period}`));
-  const monthly=await netPayroll(ownRows,payments),combined=consolidateArrears(monthly,period);
+  const names=await db.select().from(departments);
+  const monthly=(await netPayroll(ownRows,payments,false)).map(row=>({...row,departmentName:names.find(item=>item.id===row.departmentId)?.name||'Chưa phân phòng ban'})),combined=consolidateArrears(monthly,period);
   const slips=monthly.filter(row=>row.period===period).map(row=>combined.find(statement=>statement.departmentId===row.departmentId)||row);
   for(const statement of combined)if(!slips.some(row=>row.departmentId===statement.departmentId))slips.push(statement);
   const [template]=await db.select().from(printSettings).where(eq(printSettings.id,'payroll')).limit(1);
@@ -856,11 +872,13 @@ async function handle(req:Request){
   const codes=[...new Set(source.rows.map(row=>String(row.values[0]).trim().toUpperCase()))];
   const people=await db.select({userId:employeeAssignments.userId,code:employeeAssignments.code,name:employeeAssignments.name}).from(employeeAssignments).innerJoin(users,eq(users.id,employeeAssignments.userId)).leftJoin(removedAccounts,eq(removedAccounts.userId,users.id)).where(and(inArray(employeeAssignments.code,codes.length?codes:['']),eq(users.demo,0),isNull(removedAccounts.userId)));
   const ids=people.map(person=>person.userId).sort();
-  const existing=async(conn:any)=>ids.length?await conn.select().from(attendanceEntries).where(inArray(attendanceEntries.userId,ids)):[];
+  const importMemberships=ids.length?await db.select().from(accountDepartments).where(and(inArray(accountDepartments.userId,ids),eq(accountDepartments.status,'approved'))):[];
+  const importDepartments=new Map(ids.map(id=>{const candidates=importMemberships.filter(row=>row.userId===id);const chosen=candidates.find(row=>row.departmentId===currentDepartment?.departmentId)|| (candidates.length===1?candidates[0]:undefined);check(chosen,'DEPARTMENT_REQUIRED');return [id,chosen.departmentId]}));
+  const existing=async(conn:any)=>ids.length?(await conn.select().from(attendanceEntries).where(inArray(attendanceEntries.userId,ids))).map((row:any)=>row.departmentId===importDepartments.get(row.userId)?row:{...row,kind:'other'}):[];
   const summary=(rows:ReturnType<typeof previewAttendanceImport>)=>({ready:rows.filter(row=>row.status==='ready').length,skipped:rows.filter(row=>row.status==='skip').length,errors:rows.filter(row=>row.status==='error').length,total:rows.length});
   if(body.action==='preview'){const rows=previewAttendanceImport(source,people,await existing(db),body.skipExisting);return ok({rows,...summary(rows)})}
   const batchId=str(body.batchId,36);check(/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(batchId));check(body.confirm===true);
-  const requestHash=createHash('sha256').update(bytes).update(String(body.skipExisting)).digest('hex');
+  const requestHash=createHash('sha256').update(bytes).update(String(body.skipExisting)).update(JSON.stringify([...importDepartments])).digest('hex');
   return ok(await db.transaction(async tx=>{
    await tx.insert(attendanceImportBatches).values({id:batchId,actorId:user.id,requestHash,createdAt:now()}).onDuplicateKeyUpdate({set:{id:sql`${attendanceImportBatches.id}`}});
    const [batch]=await tx.select().from(attendanceImportBatches).where(eq(attendanceImportBatches.id,batchId)).for('update');check(batch.actorId===user.id&&batch.requestHash===requestHash,'CONFLICT',409);
@@ -870,7 +888,7 @@ async function handle(req:Request){
    const employees=fresh.filter(person=>!removedPeople.some(removed=>removed.userId===person.userId));
    const rows=previewAttendanceImport(source,employees,await existing(tx),body.skipExisting);const counts=summary(rows);check(!counts.errors,'IMPORT_VALIDATION',409);
    const candidates=rows.flatMap(row=>row.candidate?[row.candidate]:[]),createdAt=now();
-   for(let offset=0;offset<candidates.length;offset+=200){const chunk=candidates.slice(offset,offset+200);await tx.insert(attendanceEntries).values(chunk.map(item=>({id:createHash('sha256').update(batchId+':'+item.line).digest('hex').slice(0,36),userId:item.userId,day:item.day,regularDay:item.day,kind:'regular',start:item.start,end:item.end,breakMinutes:item.breakMinutes,reason:item.reason,supplemented:1,updatedBy:user.id,updatedAt:createdAt})));await tx.insert(attendanceAudit).values(chunk.map(item=>({id:uid(),entryId:createHash('sha256').update(batchId+':'+item.line).digest('hex').slice(0,36),actorId:user.id,data:{action:'attendance-supplement',source:'excel',batchId,line:item.line,reason:item.reason,day:item.day,start:item.start,end:item.end,breakMinutes:item.breakMinutes},createdAt}))) }
+   for(let offset=0;offset<candidates.length;offset+=200){const chunk=candidates.slice(offset,offset+200);await tx.insert(attendanceEntries).values(chunk.map(item=>({id:createHash('sha256').update(batchId+':'+item.line).digest('hex').slice(0,36),userId:item.userId,departmentId:importDepartments.get(item.userId)!,day:item.day,regularDay:item.day,kind:'regular',start:item.start,end:item.end,breakMinutes:item.breakMinutes,reason:item.reason,supplemented:1,updatedBy:user.id,updatedAt:createdAt})));await tx.insert(attendanceAudit).values(chunk.map(item=>({id:uid(),entryId:createHash('sha256').update(batchId+':'+item.line).digest('hex').slice(0,36),actorId:user.id,data:{action:'attendance-supplement',source:'excel',batchId,line:item.line,reason:item.reason,day:item.day,start:item.start,end:item.end,breakMinutes:item.breakMinutes},createdAt}))) }
    await tx.update(attendanceImportBatches).set({inserted:candidates.length,skipped:counts.skipped}).where(eq(attendanceImportBatches.id,batchId));
    return {inserted:candidates.length,skipped:counts.skipped,periods:[...new Set(candidates.map(item=>item.day.slice(0,7)))]};
   }));
@@ -878,15 +896,16 @@ async function handle(req:Request){
  if(path[0]==='attendance-report'){
   check(ownerAdmin||departmentManager,'FORBIDDEN',403);check(method==='GET'&&!path[1],'NOT_FOUND',404);
   const period=url.searchParams.get('period')||localDay().slice(0,7);check(payPeriodPattern.test(period)&&/^(19|20)\d{2}$/.test(period.slice(0,4)));
-  const departmentId=url.searchParams.get('departmentId')||'';check(ownerAdmin||!departmentId||departmentId===currentDepartment.departmentId,'FORBIDDEN',403);
+  const departmentId=url.searchParams.get('departmentId')||(ownerAdmin?'':currentDepartment.departmentId);check(ownerAdmin||departmentId===currentDepartment.departmentId,'FORBIDDEN',403);
   const allowed=ownerAdmin?null:await departmentEmployeeIds();
   const people=await db.select({id:employeeAssignments.userId,code:employeeAssignments.code,name:employeeAssignments.name,departmentId:accountDepartments.departmentId,departmentName:departments.name}).from(employeeAssignments).innerJoin(users,eq(users.id,employeeAssignments.userId)).leftJoin(accountDepartments,eq(accountDepartments.userId,employeeAssignments.userId)).leftJoin(departments,eq(departments.id,accountDepartments.departmentId)).where(and(eq(users.demo,0),allowed?inArray(employeeAssignments.userId,allowed.length?allowed:['']):undefined,departmentId?eq(accountDepartments.departmentId,departmentId):undefined));
-  const options=people.map(person=>({...person,departmentId:person.departmentId||'',departmentName:person.departmentName||'Chưa phân phòng ban'})).sort((a,b)=>a.name.localeCompare(b.name,'vi'));
+  const uniquePeople=[...new Map(people.map(person=>[person.id,person])).values()];
+  const options=uniquePeople.map(person=>({...person,departmentId:person.departmentId||'',departmentName:!departmentId&&people.filter(item=>item.id===person.id).length>1?'Nhiều ban':person.departmentName||'Chưa phân phòng ban'})).sort((a,b)=>a.name.localeCompare(b.name,'vi'));
   const employeeId=url.searchParams.get('employeeId')||'';check(!employeeId||options.some(person=>person.id===employeeId),'FORBIDDEN',403);
   const employeeIds=[...new Set(url.searchParams.getAll('employeeIds'))];check(employeeIds.length<=500&&employeeIds.every(id=>options.some(person=>person.id===id)),'FORBIDDEN',403);
   const selected=options.filter(person=>(!employeeId||person.id===employeeId)&&(!employeeIds.length||employeeIds.includes(person.id))),ids=selected.map(person=>person.id);
   const monthStart=new Date(period+'-01T00:00:00+07:00').toISOString();
-  const entries=ids.length?await db.select().from(attendanceEntries).where(and(inArray(attendanceEntries.userId,ids),sql`(${attendanceEntries.day} LIKE ${period+'-%'} OR (${attendanceEntries.start} < ${monthStart} AND ${attendanceEntries.end} > ${monthStart}))`)):[];
+  const entries=ids.length?await db.select().from(attendanceEntries).where(and(inArray(attendanceEntries.userId,ids),departmentId?eq(attendanceEntries.departmentId,departmentId):undefined,sql`(${attendanceEntries.day} LIKE ${period+'-%'} OR (${attendanceEntries.start} < ${monthStart} AND ${attendanceEntries.end} > ${monthStart}))`)):[];
   const relevant=entries.filter(entry=>entry.day.startsWith(period)||entry.end&&Date.parse(entry.start)<Date.parse(period+'-01T00:00:00+07:00')&&Date.parse(entry.end)>Date.parse(period+'-01T00:00:00+07:00'));
   const entryIds=relevant.map(entry=>entry.id);
   const audits=entryIds.length?await db.select({entryId:attendanceAudit.entryId,data:attendanceAudit.data,createdAt:attendanceAudit.createdAt,actorName:users.name}).from(attendanceAudit).leftJoin(users,eq(users.id,attendanceAudit.actorId)).where(inArray(attendanceAudit.entryId,entryIds)).orderBy(attendanceAudit.createdAt):[];
@@ -925,16 +944,17 @@ async function handle(req:Request){
    // Cleanup and monthly closing run in the authenticated daily cron, not on page reads.
    const permitted=departmentManager?await departmentEmployeeIds():[user.id];
    const ids=permitted.length?permitted:[user.id];
-   const scope=ownerAdmin?undefined:inArray(attendanceEntries.userId,ids);
+   const scope=ownerAdmin?undefined:and(inArray(attendanceEntries.userId,ids),eq(attendanceEntries.departmentId,currentDepartment?.departmentId||''));
    const inMonth=and(sql`${attendanceEntries.day} >= ${period+'-01'}`,sql`${attendanceEntries.day} < ${period+'-32'}`);
    const [rows,employees,department]=await Promise.all([
-    db.select().from(attendanceEntries).where(and(scope,or(inMonth,and(eq(attendanceEntries.userId,user.id),isNull(attendanceEntries.end))))),
+    db.select().from(attendanceEntries).where(or(and(scope,inMonth),and(eq(attendanceEntries.userId,user.id),isNull(attendanceEntries.end)))),
     db.select().from(employeeAssignments).where(ownerAdmin?undefined:inArray(employeeAssignments.userId,ids)),
     currentDepartment?db.select({name:departments.name}).from(departments).where(eq(departments.id,currentDepartment.departmentId)):Promise.resolve([]),
    ]);
-   const hasPrivatePricing=!ownerAdmin&&departmentFee(await managementConfigs(),currentDepartment?.departmentId||'')>0;
+   const pricingConfigs=await managementConfigs();
+   const privatePricing=(row:{departmentId:string})=>!ownerAdmin&&departmentFee(pricingConfigs,row.departmentId)>0;
    const pendingPhotos=rows.length?await db.select({entryId:attendancePhotos.entryId}).from(evidenceChangeRequests).innerJoin(attendancePhotos,eq(attendancePhotos.id,evidenceChangeRequests.photoId)).where(and(eq(evidenceChangeRequests.status,'pending'),gt(attendancePhotos.expiresAt,now()),inArray(attendancePhotos.entryId,rows.map(row=>row.id)))):[];
-   return ok({mailConfigured:ownerAdmin?attendanceMailConfigured():undefined,photoChangeEntryIds:[...new Set(pendingPhotos.map(row=>row.entryId))],rows:rows.filter(row=>row.day.startsWith(period)).map(row=>hasPrivatePricing&&row.payBasis?{...row,payRate:null,payNote:'Đơn giá được thể hiện trên phiếu lương'}:row),employees:await visibleEmployees(employees),currentUserId:user.id,admin:ownerAdmin||departmentManager,ownerAdmin,departmentName:department[0]?.name||null,activeShift:(()=>{const row=findOpenAttendance(rows.filter(row=>row.userId===user.id));return row&&hasPrivatePricing?{...row,payRate:null,payNote:null}:row||null})()});
+   return ok({mailConfigured:ownerAdmin?attendanceMailConfigured():undefined,photoChangeEntryIds:[...new Set(pendingPhotos.map(row=>row.entryId))],rows:rows.filter(row=>row.day.startsWith(period)).map(row=>privatePricing(row)&&row.payBasis?{...row,payRate:null,payNote:'Đơn giá được thể hiện trên phiếu lương'}:row),employees:await visibleEmployees(employees),currentUserId:user.id,admin:ownerAdmin||departmentManager,ownerAdmin,departmentName:department[0]?.name||null,activeShift:(()=>{const row=findOpenAttendance(rows.filter(row=>row.userId===user.id));return row&&privatePricing(row)?{...row,payRate:null,payNote:null}:row||null})()});
   }
   if(path[1]==='preview'||path[1]==='sync'){
    check(ownerAdmin||departmentManager,'FORBIDDEN',403);check(method==='POST');
@@ -948,13 +968,15 @@ async function handle(req:Request){
    try{data=historicalAttendance(body)}catch(error){throw new ApiError(error instanceof Error?error.message:'VALIDATION')}
    let photo:ReturnType<typeof clockPhoto>;try{photo=clockPhoto(body.photo,false)}catch(error){throw new ApiError(error instanceof Error?error.message:'PHOTO_REQUIRED')}
    let type:ReturnType<typeof attendanceKind>;try{type=attendanceKind(body)}catch(error){throw new ApiError(error instanceof Error?error.message:'INVALID_ATTENDANCE_KIND')}
+   const targetDepartment=currentDepartment?.departmentId||await employeeDepartment(userId)||'';
+   const [targetMembership]=await db.select().from(accountDepartments).where(and(eq(accountDepartments.userId,userId),eq(accountDepartments.departmentId,targetDepartment),eq(accountDepartments.status,'approved')));check(targetMembership,'DEPARTMENT_REQUIRED');
    const id=uid(),updatedAt=now();
    await db.transaction(async tx=>{
     const [employee]=await tx.select().from(employeeAssignments).where(eq(employeeAssignments.userId,userId)).for('update');check(employee,'EMPLOYEE_NOT_ASSIGNED',404);
-    const existing=await tx.select().from(attendanceEntries).where(and(eq(attendanceEntries.userId,userId),eq(attendanceEntries.day,data.day))).for('update');check(type.kind==='other'||!regularAttendanceExists(existing,data.day),'ATTENDANCE_EXISTS',409);
+    const existing=await tx.select().from(attendanceEntries).where(and(eq(attendanceEntries.userId,userId),eq(attendanceEntries.day,data.day))).for('update');check(type.kind==='other'||!regularAttendanceExists(existing.filter(row=>row.departmentId===targetDepartment),data.day),'ATTENDANCE_EXISTS',409);
     const intervals=await tx.select({start:attendanceEntries.start,end:attendanceEntries.end}).from(attendanceEntries).where(eq(attendanceEntries.userId,userId)).for('update');
     check(!overlapsAttendance(data.start,data.end,intervals),'ATTENDANCE_OVERLAP',409);
-    await tx.insert(attendanceEntries).values({id,userId,...data,...type,regularDay:type.kind==='regular'?data.day:null,supplemented:1,updatedBy:user.id,updatedAt});
+    await tx.insert(attendanceEntries).values({id,userId,departmentId:targetDepartment,...data,...type,regularDay:type.kind==='regular'?data.day:null,supplemented:1,updatedBy:user.id,updatedAt});
     if(photo)await tx.insert(attendancePhotos).values({id:uid(),entryId:id,...photo,clockAction:'manual',createdAt:updatedAt,expiresAt:evidenceExpiry(updatedAt)});
     await tx.insert(attendanceAudit).values({id:uid(),entryId:id,actorId:user.id,data:{action:'attendance-supplement',employeeId:userId,...data,...type},createdAt:updatedAt});
    });
@@ -976,10 +998,10 @@ async function handle(req:Request){
     check(Number.isInteger(breakMinutes)&&breakMinutes>=0&&breakMinutes<=1440,'INVALID_BREAK');
     const existingPhotos=opened?await tx.select({id:attendancePhotos.id}).from(attendancePhotos).where(and(eq(attendancePhotos.entryId,opened.id),gt(attendancePhotos.expiresAt,time))):[];check(existingPhotos.length<10,'PHOTO_LIMIT');
     if(body.action==='in'){
-     check(!opened&&(type.kind==='other'||!regularAttendanceExists(rows,localDay())),'ALREADY_CLOCKED',409);
+     check(!opened&&(type.kind==='other'||!regularAttendanceExists(rows.filter(row=>row.departmentId===(currentDepartment?.departmentId||'')),localDay())),'ALREADY_CLOCKED',409);
      check(!overlapsAttendance(time,new Date(Date.parse(time)+1).toISOString(),rows),'ATTENDANCE_OVERLAP',409);
      let expectedEnd:string;try{expectedEnd=expectedCheckout(body.expectedEnd,time)}catch(error){throw new ApiError(error instanceof Error?error.message:'INVALID_EXPECTED_END')}
-     await tx.insert(attendanceEntries).values({id:entryId,expectedEnd,userId:user.id,day,regularDay:type.kind==='regular'?day:null,...type,start:time,breakMinutes,locations:{in:location},reason:workReason,updatedBy:user.id,updatedAt:time});
+     await tx.insert(attendanceEntries).values({id:entryId,expectedEnd,userId:user.id,departmentId:currentDepartment?.departmentId||'',day,regularDay:type.kind==='regular'?day:null,...type,start:time,breakMinutes,locations:{in:location},reason:workReason,updatedBy:user.id,updatedAt:time});
     }else{
      check(opened,'NO_OPEN_SHIFT',409);check(opened.kind===type.kind,'ACTIVE_SHIFT_KIND',409);check(!overlapsAttendance(opened.start,time,rows.filter(row=>row.id!==opened.id)),'ATTENDANCE_OVERLAP',409);try{shiftMinutes(opened.start,time)}catch{throw new ApiError('INVALID_SHIFT')}
      check(breakMinutes<=shiftMinutes(opened.start,time),'INVALID_BREAK');
@@ -987,8 +1009,9 @@ async function handle(req:Request){
      await tx.update(attendanceEntries).set({...approval,end:time,breakMinutes,locations:{...opened.locations as object,out:location},updatedBy:user.id,updatedAt:time}).where(eq(attendanceEntries.id,opened.id));
     }
     await tx.insert(attendancePhotos).values({id:uid(),entryId,...photo,clockAction:body.action,createdAt:time,expiresAt:evidenceExpiry(time)});
-    const [department]=currentDepartment?.departmentId?await tx.select({name:departments.name}).from(departments).where(eq(departments.id,currentDepartment.departmentId)):[];
-    await queueAttendanceMail(tx,entryId,currentDepartment?.departmentId||'',{name:assignment.name,code:assignment.code,department:department?.name||'',action:body.action,start:opened?.start||time,end:body.action==='out'?time:null,breakMinutes,replyTo:user.email});
+    const clockDepartment=opened?.departmentId||currentDepartment?.departmentId||'';
+    const [department]=clockDepartment?await tx.select({name:departments.name}).from(departments).where(eq(departments.id,clockDepartment)):[];
+    await queueAttendanceMail(tx,entryId,clockDepartment,{name:assignment.name,code:assignment.code,department:department?.name||'',action:body.action,start:opened?.start||time,end:body.action==='out'?time:null,breakMinutes,replyTo:user.email});
     return {id:entryId,approvalStatus:body.action==='out'&&checkoutLate(opened?.expectedEnd,time)?'pending':'approved',periods:[...new Set([(opened?.day||day).slice(0,7),day.slice(0,7)])]};
    });
    after(async()=>{if(body.action==='out'){for(const period of result.periods){try{await attendancePayroll(period,true,false,undefined,user.id,true)}catch{console.error('ATTENDANCE_PAYROLL_SYNC_FAILED')}}}try{await flushAttendanceMail()}catch{console.error("ATTENDANCE_MAIL_DISPATCH_FAILED")}});
@@ -999,7 +1022,7 @@ async function handle(req:Request){
    const decision=body.decision;check(['approve','reject','adjust'].includes(decision));
    const note=str(body.note,1000);
    const affected=await db.transaction(async tx=>{
-    const [target]=await tx.select({userId:attendanceEntries.userId}).from(attendanceEntries).where(eq(attendanceEntries.id,path[1]));check(target,'NOT_FOUND',404);check(await managesEmployee(target.userId),'FORBIDDEN',403);
+    const [target]=await tx.select({userId:attendanceEntries.userId,departmentId:attendanceEntries.departmentId}).from(attendanceEntries).where(eq(attendanceEntries.id,path[1]));check(target,'NOT_FOUND',404);check(await managesEmployee(target.userId,target.departmentId),'FORBIDDEN',403);
     await tx.select().from(employeeAssignments).where(eq(employeeAssignments.userId,target.userId)).for('update');
     const [row]=await tx.select().from(attendanceEntries).where(eq(attendanceEntries.id,path[1])).for('update');check(row,'NOT_FOUND',404);
     check(decision==='adjust'||row.end,'NO_COMPLETED_SHIFT',409);
@@ -1020,7 +1043,7 @@ async function handle(req:Request){
    await purgeAttendancePhotos();
    const [entry]=await db.select().from(attendanceEntries).where(eq(attendanceEntries.id,path[1]));check(entry,'NOT_FOUND',404);
    const owns=entry.userId===user.id;
-   check(owns||await managesEmployee(entry.userId),'FORBIDDEN',403);
+   check(owns||await managesEmployee(entry.userId,entry.departmentId),'FORBIDDEN',403);
    if(method==='GET'&&path[3]){
     const [photo]=await db.select().from(attendancePhotos).where(and(eq(attendancePhotos.id,path[3]),eq(attendancePhotos.entryId,entry.id),gt(attendancePhotos.expiresAt,now())));check(photo,'NOT_FOUND',404);
     const bytes=Buffer.from(photo.data,'base64'),preview=evidencePreviewMime(bytes);
@@ -1028,7 +1051,7 @@ async function handle(req:Request){
    }
    if(method==='GET')return ok(await db.select({id:attendancePhotos.id,name:attendancePhotos.name,mime:attendancePhotos.mime,createdAt:attendancePhotos.createdAt,expiresAt:attendancePhotos.expiresAt,clockAction:attendancePhotos.clockAction,changeReason:evidenceChangeRequests.reason,changeStatus:evidenceChangeRequests.status,requestedAt:evidenceChangeRequests.requestedAt}).from(attendancePhotos).leftJoin(evidenceChangeRequests,eq(evidenceChangeRequests.photoId,attendancePhotos.id)).where(and(eq(attendancePhotos.entryId,entry.id),gt(attendancePhotos.expiresAt,now()))));
    if(method==='POST'&&path[3]&&path[4]==='request-change'){
-    check(canRequestEvidenceChange(ownerAdmin,await managesEmployee(entry.userId),owns),'FORBIDDEN',403);
+    check(canRequestEvidenceChange(ownerAdmin,await managesEmployee(entry.userId,entry.departmentId),owns),'FORBIDDEN',403);
     const reason=str(body.reason,1000),requestedAt=now();
     await db.transaction(async tx=>{
      const [photo]=await tx.select().from(attendancePhotos).where(and(eq(attendancePhotos.id,path[3]),eq(attendancePhotos.entryId,entry.id),gt(attendancePhotos.expiresAt,now()))).for('update');check(photo,'NOT_FOUND',404);
@@ -1069,11 +1092,11 @@ async function handle(req:Request){
    check(ownerAdmin||departmentManager,'FORBIDDEN',403);
    let pricing:ReturnType<typeof shiftRateInput>;try{pricing=shiftRateInput(body)}catch(error){throw new ApiError(error instanceof Error?error.message:'INVALID_SHIFT_RATE')}
    const affected=await db.transaction(async tx=>{
-    const [target]=await tx.select({userId:attendanceEntries.userId}).from(attendanceEntries).where(eq(attendanceEntries.id,path[1]));check(target,'NOT_FOUND',404);
+    const [target]=await tx.select({userId:attendanceEntries.userId,departmentId:attendanceEntries.departmentId}).from(attendanceEntries).where(eq(attendanceEntries.id,path[1]));check(target,'NOT_FOUND',404);
     const [assigned]=await tx.select().from(employeeAssignments).where(eq(employeeAssignments.userId,target.userId)).for('update');check(assigned,'EMPLOYEE_NOT_ASSIGNED',404);
-    const [row]=await tx.select().from(attendanceEntries).where(eq(attendanceEntries.id,path[1])).for('update');check(row,'NOT_FOUND',404);check(await managesEmployee(row.userId),'FORBIDDEN',403);
-    if(!ownerAdmin&&pricing.payRate!==null){const fee=departmentFee(await managementConfigs(tx),await employeeDepartment(row.userId)||'');const extra=pricing.payBasis==='hour'?fee:Math.round((row.end?payableShiftMinutes(row.start,row.end,row.breakMinutes)/60:0)*fee);check(pricing.payRate+extra<=1e9,'INVALID_SHIFT_RATE');pricing={...pricing,payRate:pricing.payRate+extra}}
-    const shifts=await tx.select().from(attendanceEntries).where(and(eq(attendanceEntries.userId,row.userId),eq(attendanceEntries.day,row.day))).for('update');
+    const [row]=await tx.select().from(attendanceEntries).where(eq(attendanceEntries.id,path[1])).for('update');check(row,'NOT_FOUND',404);check(await managesEmployee(row.userId,row.departmentId),'FORBIDDEN',403);
+    if(!ownerAdmin&&pricing.payRate!==null){const fee=departmentFee(await managementConfigs(tx),row.departmentId||'');const extra=pricing.payBasis==='hour'?fee:Math.round((row.end?payableShiftMinutes(row.start,row.end,row.breakMinutes)/60:0)*fee);check(pricing.payRate+extra<=1e9,'INVALID_SHIFT_RATE');pricing={...pricing,payRate:pricing.payRate+extra}}
+    const shifts=await tx.select().from(attendanceEntries).where(and(eq(attendanceEntries.userId,row.userId),eq(attendanceEntries.departmentId,row.departmentId),eq(attendanceEntries.day,row.day))).for('update');
     const jobs=await tx.select().from(payrollEntries).where(and(eq(payrollEntries.scopeId,'team:daily-work'),sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.recipientId')) = ${row.userId}`,sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.workDate')) = ${row.day}`)).for('update');
     const required=jobs.reduce((sum,item)=>{const d=item.data as any;return sum+(d.workDetails?.[0]?.kind==='replace'?Number(d.workDetails[0].minutes):0)},0);
     const available=payableAttendance(shifts).filter(shift=>shift.end&&!(shift.id===row.id?pricing.payBasis:shift.payBasis)).reduce((sum,shift)=>sum+monthMinutes(shift.day,shift.start,shift.end!,row.day.slice(0,7),shift.breakMinutes),0);
@@ -1086,11 +1109,11 @@ async function handle(req:Request){
    return ok({saved:true});
   }
   if(path[1]&&method==='PATCH')return db.transaction(async tx=>{
-   const [target]=await tx.select({userId:attendanceEntries.userId}).from(attendanceEntries).where(eq(attendanceEntries.id,path[1]));check(target,'NOT_FOUND',404);await tx.select().from(employeeAssignments).where(eq(employeeAssignments.userId,target.userId)).for('update');
+   const [target]=await tx.select({userId:attendanceEntries.userId,departmentId:attendanceEntries.departmentId}).from(attendanceEntries).where(eq(attendanceEntries.id,path[1]));check(target,'NOT_FOUND',404);await tx.select().from(employeeAssignments).where(eq(employeeAssignments.userId,target.userId)).for('update');
    const [row]=await tx.select().from(attendanceEntries).where(eq(attendanceEntries.id,path[1])).for('update');
-   check(row,'NOT_FOUND',404);check(await managesEmployee(row.userId)||row.userId===user.id&&!!row.editable,'FORBIDDEN',403);
+   check(row,'NOT_FOUND',404);check(await managesEmployee(row.userId,row.departmentId)||row.userId===user.id&&!!row.editable,'FORBIDDEN',403);
    if(typeof body.editable==='boolean'){
-    check(await managesEmployee(row.userId),'FORBIDDEN',403);
+    check(await managesEmployee(row.userId,row.departmentId),'FORBIDDEN',403);
     await tx.insert(attendanceAudit).values({id:uid(),entryId:row.id,actorId:user.id,data:{action:'edit-permission',editable:body.editable},createdAt:now()});
     await tx.update(attendanceEntries).set({editable:body.editable?1:0}).where(eq(attendanceEntries.id,row.id));
    }else{
@@ -1099,7 +1122,7 @@ async function handle(req:Request){
     const breakMinutes=body.breakMinutes??row.breakMinutes;
     try{netShiftMinutes(start,end,breakMinutes)}catch{throw new ApiError('INVALID_BREAK')}
     const otherShifts=await tx.select().from(attendanceEntries).where(eq(attendanceEntries.userId,row.userId)).for('update');check(!overlapsAttendance(start,end,otherShifts.filter(shift=>shift.id!==row.id)),'ATTENDANCE_OVERLAP',409);
-    let expectedEnd=row.expectedEnd;if(body.expectedEnd!==undefined){check(await managesEmployee(row.userId),'FORBIDDEN',403);try{expectedEnd=expectedCheckout(body.expectedEnd,start)}catch(error){throw new ApiError(error instanceof Error?error.message:'INVALID_EXPECTED_END')}}
+    let expectedEnd=row.expectedEnd;if(body.expectedEnd!==undefined){check(await managesEmployee(row.userId,row.departmentId),'FORBIDDEN',403);try{expectedEnd=expectedCheckout(body.expectedEnd,start)}catch(error){throw new ApiError(error instanceof Error?error.message:'INVALID_EXPECTED_END')}}
     let approval:ReturnType<typeof checkoutApproval>;try{approval=checkoutApproval(expectedEnd,end,body.lateReason||row.lateReason||reason)}catch(error){throw new ApiError(error instanceof Error?error.message:'LATE_REASON_REQUIRED')}
     const data={...approval,expectedEnd,reviewedBy:null,reviewedAt:null,reviewNote:null,start:new Date(start).toISOString(),end:new Date(end).toISOString(),breakMinutes,reason,...row.kind==='other'?{workLabel:str(body.workLabel??row.workLabel,180)}:{},editable:0,updatedBy:user.id,updatedAt:now()};
     await tx.insert(attendanceAudit).values({id:uid(),entryId:row.id,actorId:user.id,data:{before:row,after:data},createdAt:now()});
