@@ -1,5 +1,8 @@
 'use client';
 import {DepartmentChoices,type Membership} from './department-membership';
+import AccountPicker from './account-picker';
+import {loadAccountDirectory} from '../lib/account-directory';
+import {Button} from './ui/button';
 import AccountBankPanel from './account-bank';
 import {actionFetch} from '../lib/action-feedback';
 import {PasswordRecoveryAdmin} from './password-recovery';
@@ -54,17 +57,18 @@ function ModuleVisibility({lang}:{lang:string}){
 export default function AccountAdmin({lang,ownerAdmin=false}:{lang:string;ownerAdmin?:boolean}){
  const t=(en:string,vi:string)=>lang==='vi'?vi:en;
  const [departments,setDepartments]=useState<Department[]>([]);
- async function loadDepartments(){setDepartments(await departmentRequest('departments'))}
- useEffect(()=>{loadDepartments().catch(()=>setError(true))},[]);
- const [page,setPage]=useState(1),[rows,setRows]=useState<Account[]>([]),[hasMore,setHasMore]=useState(false);
+ const [departmentError,setDepartmentError]=useState(false);
+ async function loadDepartments(){setDepartmentError(false);try{setDepartments(await departmentRequest('departments'))}catch{setDepartmentError(true)}}
+ useEffect(()=>{void loadDepartments()},[]);
+ const [rows,setRows]=useState<Account[]>([]),[selectedId,setSelectedId]=useState(''),[revision,setRevision]=useState(0);
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(''),[error,setError]=useState(false);
  useEffect(()=>{
-  let active=true;
-  request('?page='+page).then(data=>{if(active){setRows(data.rows);setHasMore(data.hasMore)}})
+  let active=true;setLoading(true);setError(false);
+  loadAccountDirectory<Account>(page=>request('?page='+page)).then(accounts=>{if(active){setRows(accounts);setSelectedId(id=>accounts.some(account=>account.id===id)?id:'')}})
    .catch(()=>{if(active)setError(true)}).finally(()=>{if(active)setLoading(false)});
   return()=>{active=false};
- },[page]);
- function move(next:number){setError(false);setLoading(true);setPage(next)}
+ },[revision]);
+ const selected=rows.find(account=>account.id===selectedId);
  async function toggle(account:Account){
   const suspended=!account.suspended;
   if(suspended&&!window.confirm(t('Suspend account: ','Khóa tài khoản: ')+account.email+'?'))return;
@@ -87,7 +91,7 @@ export default function AccountAdmin({lang,ownerAdmin=false}:{lang:string;ownerA
   setBusy(account.id);setError(false);
   try{
    await request('/'+encodeURIComponent(account.id),{},'DELETE');
-   setRows(current=>current.filter(row=>row.id!==account.id));
+   setRows(current=>current.filter(row=>row.id!==account.id));setSelectedId('');
   }catch{setError(true)}finally{setBusy('')}
  }
  return <section className="account-admin-page">
@@ -96,9 +100,12 @@ export default function AccountAdmin({lang,ownerAdmin=false}:{lang:string;ownerA
   {ownerAdmin&&<><AdminSection title={t('Password recovery requests','Yêu cầu cấp lại mật khẩu')}><PasswordRecoveryAdmin/></AdminSection><AdminSection title={t('Departments','Quản lý phòng ban')}><DepartmentAdmin departments={departments} onChanged={loadDepartments}/></AdminSection></>}
   <AdminSection title={t('Payslip template','Mẫu phiếu lương')}><PrintTemplateEditor/></AdminSection>
   <AdminSection title={t('Aptis configuration','Cấu hình Aptis')}><AptisBank lang={lang}/></AdminSection>
-  {error&&<p role="alert">{t('Could not complete the request. Reload and try again.','Không thể thực hiện thao tác. Tải lại trang và thử lại.')}</p>}
+  {departmentError&&<p role="alert">{t('Could not load departments.','Chưa tải được phòng ban.')} <Button variant="outline" onClick={()=>void loadDepartments()}>{t('Try again','Thử lại')}</Button></p>}
+  {error&&<p role="alert">{t('Could not load or update accounts. Please try again.','Chưa tải hoặc cập nhật được tài khoản. Vui lòng thử lại.')} <Button variant="outline" disabled={loading||!!busy} onClick={()=>setRevision(value=>value+1)}>{t('Try again','Thử lại')}</Button></p>}
+  <AccountPicker accounts={rows} value={selectedId} onChange={setSelectedId} disabled={loading||!!busy} lang={lang}/>
+  {!loading&&!selected&&<p>{t('Select an account above to view details and manage permissions.','Chọn một tài khoản ở trên để xem thông tin và phân quyền.')}</p>}
   {loading?<p role="status">{t('Loading accounts…','Đang tải tài khoản…')}</p>:
-   <div className="members-grid account-admin-grid">{rows.map(account=><article className="member-card" key={account.id}>
+   <div className="account-admin-selected">{(selected?[selected]:[]).map(account=><article className="member-card" key={account.id}>
     <h3>{account.name}</h3><p style={{overflowWrap:'anywhere'}}>{account.email}</p>
     <p>{account.accountRole==='admin'?t('Administrator','Quản trị viên'):account.accountRole==='manager'?t('Manager','Người quản lý'):t('Member','Thành viên')} · {account.suspended?t('Suspended','Đã khóa'):t('Active','Đang hoạt động')}</p>
     {ownerAdmin&&account.accountRole!=='admin'&&<AdminSection title={t('Employee & department','Thông tin nhân viên / phòng ban')+(account.departmentStatus==='pending'?t(' · Pending',' · Chờ duyệt'):'')}><EmployeeSetup account={account} departments={departments} saved={updated=>setRows(rows=>rows.map(row=>row.id===account.id?{...row,...updated}:row))}/></AdminSection>}
@@ -107,11 +114,7 @@ export default function AccountAdmin({lang,ownerAdmin=false}:{lang:string;ownerA
     {account.accountRole!=='admin'&&<AdminSection title={t('Account actions','Thao tác tài khoản')}><div className="admin-account-actions"><button type="button" className="btn" disabled={!!busy} onClick={()=>void remove(account)}>{t('Delete account','Xóa tài khoản')}</button>
     <button className="btn" disabled={!!busy} onClick={()=>void toggle(account)}>{account.suspended?t('Restore access','Mở khóa'):t('Suspend','Khóa tài khoản')}</button></div></AdminSection>}
    </article>)}</div>}
-  <div className="board-toolbar">
-   <button className="btn" disabled={page===1||loading||!!busy} onClick={()=>move(page-1)}>{t('Previous','Trang trước')}</button>
-   <span>{page}</span>
-   <button className="btn" disabled={!hasMore||loading||!!busy} onClick={()=>move(page+1)}>{t('Next','Trang sau')}</button>
-  </div>
+
  </section>;
 }
 
