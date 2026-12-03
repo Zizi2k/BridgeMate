@@ -18,3 +18,7 @@ export function priceApprovedReplacements(items:WorkDetail[],baseRate:number,blo
  const payable=priceReplacements(items.filter(item=>item.kind!=='replace'||!blockedDays.has(item.day)),baseRate);
  return items.map(item=>payable.find(row=>row.id===item.id)||{...item,amount:0});
 }
+
+export function departmentReplacementMinutes(rows:{recipientId?:string;departmentId?:string;workDate?:string;workDetails?:{kind:string;minutes:number}[]}[],recipientId:string,departmentId:string,day:string){
+ return rows.flatMap(row=>row.recipientId===recipientId&&row.departmentId===departmentId&&row.workDate===day&&row.workDetails?.[0]?.kind==='replace'?[row.workDetails[0].minutes]:[]);
+}

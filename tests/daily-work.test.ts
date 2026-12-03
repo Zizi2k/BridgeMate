@@ -45,3 +45,12 @@ test('pending approval holds replacement payment without destroying its future e
  const approved=priceApprovedReplacements(held,32000,new Set());
  assert.equal(approved[0].amount,36000);
 });
+
+test('replacements in one department never consume another departments available shift time',async()=>{
+ const {departmentReplacementMinutes}=await import('../lib/daily-work.ts');
+ const base={recipientId:'employee',departmentId:'a',workDate:'2026-11-01',workDetails:[{kind:'replace',minutes:120}]};
+ const rows=[base,{...base,departmentId:'b'},{...base,recipientId:'other'},{...base,workDate:'2026-11-02'},{...base,workDetails:[{kind:'extra',minutes:300}]}];
+ assert.deepEqual(departmentReplacementMinutes(rows,'employee','a','2026-11-01'),[120]);
+ assert.deepEqual(departmentReplacementMinutes(rows,'employee','b','2026-11-01'),[120]);
+ assert.deepEqual(departmentReplacementMinutes(rows,'employee','c','2026-11-01'),[]);
+});
