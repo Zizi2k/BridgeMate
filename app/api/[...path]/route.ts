@@ -1,3 +1,5 @@
+import {departmentReplacementMinutes} from '../../../lib/daily-work';
+import {databaseFailure} from '../../../lib/database-errors';
 import {departmentSelection} from '../../../lib/department-membership';
 import {teamLinkInput,canEditTeamLink} from '../../../lib/team-links';
 import {accountBank,canEditAccountBank} from '../../../lib/account-bank';
@@ -74,8 +76,8 @@ async function handle(req:Request){
  const db=getDb(),url=new URL(req.url),path=url.pathname.replace(/^\/api\/?/,'').split('/').filter(Boolean),method=req.method;
  const ok=(data:any,status=200,headers:Record<string,string>={})=>Response.json({data},{status,headers:{'Cache-Control':'no-store',...headers}});
  const token=req.headers.get('cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith('bm_session='))?.slice(11);
- const suspended=async (id:string)=>!!(await db.select({suspended:accountAccess.suspended}).from(accountAccess).where(eq(accountAccess.userId,id)).limit(1))[0]?.suspended;
- const removed=async(id:string)=>!!(await db.select({id:removedAccounts.userId}).from(removedAccounts).where(eq(removedAccounts.userId,id)).limit(1))[0];
+ const suspended=async (id:string,executor:any=db)=>!!(await executor.select({suspended:accountAccess.suspended}).from(accountAccess).where(eq(accountAccess.userId,id)).limit(1))[0]?.suspended;
+ const removed=async(id:string,executor:any=db)=>!!(await executor.select({id:removedAccounts.userId}).from(removedAccounts).where(eq(removedAccounts.userId,id)).limit(1))[0];
  let user:any=null;
  if(token){const s=await db.select().from(sessions).where(and(eq(sessions.id,token),gt(sessions.expires,Date.now()))).limit(1).then(rows=>rows[0]);if(s)user=await db.select().from(users).where(eq(users.id,s.userId)).limit(1).then(rows=>rows[0])}
  if(user&&(await suspended(user.id)||await removed(user.id)))user=null;
@@ -85,8 +87,8 @@ async function handle(req:Request){
  check(JSON.stringify(body).length<(path[0]==='attendance-import'?4300000:path[0]==='attendance'&&(path[2]==='photos'||path[1]==='clock'||path[1]==='supplement')?4300000:path[0]==='personal'&&path[1]==='links'?830000:path[0]==='profiles'&&method==='PATCH'?180000:(path[0]==='quiz'&&path[1]==='import'||path[0]==='aptis'&&['bank','photo'].includes(path[1]))?2900000:path[0]==='quiz'&&path[1]==='questions'?1800000:30000),'TOO_LARGE',413);
  function readDepartments(value:unknown){try{return departmentSelection(value)}catch{throw new ApiError('DEPARTMENT_REQUIRED')}}
  const selectedDepartment=req.headers.get('cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith('bm_department='))?.slice(14)||'';
- async function userSummary(u:any){const [p]=await db.select({avatar:profiles.avatar,slogan:profiles.slogan}).from(profiles).where(eq(profiles.userId,u.id)).limit(1);const [employee]=await db.select().from(employeeAssignments).where(eq(employeeAssignments.userId,u.id));const memberships=await db.select({id:departments.id,name:departments.name,status:accountDepartments.status}).from(accountDepartments).innerJoin(departments,and(eq(accountDepartments.departmentId,departments.id),eq(departments.active,1))).where(eq(accountDepartments.userId,u.id)).orderBy(departments.id);if(accountRole(u)==='admin'){const all=await db.select().from(departments).where(eq(departments.active,1)).orderBy(departments.id);memberships.splice(0,memberships.length,...all.map(row=>({id:row.id,name:row.name,status:'approved'})))}const department=memberships.find(row=>row.id===selectedDepartment&&row.status==='approved')||memberships.find(row=>row.status==='approved')||memberships[0];return {...publicUser(u),departments:memberships,departmentId:department?.id||'',departmentName:department?.name||'',departmentStatus:department?.status||'', accountRole:accountRole(u)==='admin'?'admin':employee?.manager?'manager':accountRole(u),avatar:p?.avatar||'',slogan:p?.slogan||''};}
- async function session(u:any,executor:any=db){const id=hex(crypto.getRandomValues(new Uint8Array(32)));await executor.insert(sessions).values({id,userId:u.id,expires:Date.now()+604800000});return ok(await userSummary(u),200,{'Set-Cookie':`bm_session=${id}; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800${url.protocol==='https:'?'; Secure':''}`})}
+ async function userSummary(u:any,executor:any=db){const [p]=await executor.select({avatar:profiles.avatar,slogan:profiles.slogan}).from(profiles).where(eq(profiles.userId,u.id)).limit(1);const [employee]=await executor.select().from(employeeAssignments).where(eq(employeeAssignments.userId,u.id));const memberships=await executor.select({id:departments.id,name:departments.name,status:accountDepartments.status}).from(accountDepartments).innerJoin(departments,and(eq(accountDepartments.departmentId,departments.id),eq(departments.active,1))).where(eq(accountDepartments.userId,u.id)).orderBy(departments.id);if(accountRole(u)==='admin'){const all=await executor.select().from(departments).where(eq(departments.active,1)).orderBy(departments.id);memberships.splice(0,memberships.length,...all.map((row:any)=>({id:row.id,name:row.name,status:'approved'})))}const department=memberships.find((row:any)=>row.id===selectedDepartment&&row.status==='approved')||memberships.find((row:any)=>row.status==='approved')||memberships[0];return {...publicUser(u),departments:memberships,departmentId:department?.id||'',departmentName:department?.name||'',departmentStatus:department?.status||'', accountRole:accountRole(u)==='admin'?'admin':employee?.manager?'manager':accountRole(u),avatar:p?.avatar||'',slogan:p?.slogan||''};}
+ async function session(u:any,executor:any=db){const id=hex(crypto.getRandomValues(new Uint8Array(32)));await executor.insert(sessions).values({id,userId:u.id,expires:Date.now()+604800000});return ok(await userSummary(u,executor),200,{'Set-Cookie':`bm_session=${id}; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800${url.protocol==='https:'?'; Secure':''}`})}
  if(path[0]==='health'){await db.execute(sql`SELECT 1`);return ok({status:'ok',database:'mysql'})}
  if(path[0]==='auth'){
   if(path[1]==='registration-status'&&method==='GET')return ok({emailVerificationRequired:false});
@@ -106,7 +108,7 @@ async function handle(req:Request){
    const email=str(body.email,254).toLowerCase();check(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email));
    await db.transaction(async tx=>{
     const [target]=await tx.select().from(users).where(eq(users.email,email)).for('update');
-    if(!target||target.demo||await removed(target.id)||await suspended(target.id))return;
+    if(!target||target.demo||await removed(target.id,tx)||await suspended(target.id,tx))return;
     const [previous]=await tx.select().from(passwordRecovery).where(eq(passwordRecovery.userId,target.id));
     if(!shouldQueueRecovery(previous))return;
     await tx.insert(passwordRecovery).values({userId:target.id,status:'pending',requestedAt:now()}).onDuplicateKeyUpdate({set:{status:'pending',requestedAt:now(),reviewedAt:null,reviewedBy:null}});
@@ -150,7 +152,7 @@ async function handle(req:Request){
      return session(account,tx);
     });
    }
-   return db.transaction(async tx=>{const [fresh]=await tx.select().from(users).where(eq(users.email,email)).for('update');check(fresh&&!fresh.demo&&fresh.password===await hash(password,fresh.password.split(':')[0]),'INVALID_LOGIN',401);check(!await suspended(fresh.id)&&!await removed(fresh.id),'ACCOUNT_SUSPENDED',403);return session(fresh,tx)});
+   return db.transaction(async tx=>{const [fresh]=await tx.select().from(users).where(eq(users.email,email)).for('update');check(fresh&&!fresh.demo&&fresh.password===await hash(password,fresh.password.split(':')[0]),'INVALID_LOGIN',401);check(!await suspended(fresh.id,tx)&&!await removed(fresh.id,tx),'ACCOUNT_SUSPENDED',403);return session(fresh,tx)});
   }
   if(path[1]==='demo'&&method==='POST'){
    if(user)return ok(await userSummary(user));
@@ -195,8 +197,8 @@ async function handle(req:Request){
 
  const departmentContext=currentDepartment?{...currentDepartment,active:!!currentDepartment.active}:null;
  const departmentManager=!!assignment?.manager&&!!departmentContext?.active&&departmentContext.status==='approved';
- async function employeeDepartment(id:string,preferredDepartment=currentDepartment?.departmentId||''){return (await db.select({departmentId:accountDepartments.departmentId}).from(accountDepartments).innerJoin(departments,and(eq(departments.id,accountDepartments.departmentId),eq(departments.active,1))).where(and(eq(accountDepartments.userId,id),eq(accountDepartments.status,'approved'))).orderBy(sql`CASE WHEN ${accountDepartments.departmentId} = ${preferredDepartment} THEN 0 ELSE 1 END`,accountDepartments.departmentId).limit(1))[0]?.departmentId}
- async function managesEmployee(id:string,targetDepartmentId?:string){if(ownerAdmin)return true;if(!departmentManager||targetDepartmentId&&targetDepartmentId!==currentDepartment.departmentId)return false;return !!(await db.select({id:accountDepartments.userId}).from(accountDepartments).where(and(eq(accountDepartments.userId,id),eq(accountDepartments.departmentId,currentDepartment.departmentId),eq(accountDepartments.status,'approved'))).limit(1))[0]}
+ async function employeeDepartment(id:string,preferredDepartment=currentDepartment?.departmentId||'',executor:any=db){return (await executor.select({departmentId:accountDepartments.departmentId}).from(accountDepartments).innerJoin(departments,and(eq(departments.id,accountDepartments.departmentId),eq(departments.active,1))).where(and(eq(accountDepartments.userId,id),eq(accountDepartments.status,'approved'))).orderBy(sql`CASE WHEN ${accountDepartments.departmentId} = ${preferredDepartment} THEN 0 ELSE 1 END`,accountDepartments.departmentId).limit(1))[0]?.departmentId}
+ async function managesEmployee(id:string,targetDepartmentId:string|undefined=undefined,executor:any=db){if(ownerAdmin)return true;if(!departmentManager||targetDepartmentId&&targetDepartmentId!==currentDepartment.departmentId)return false;return !!(await executor.select({id:accountDepartments.userId}).from(accountDepartments).where(and(eq(accountDepartments.userId,id),eq(accountDepartments.departmentId,currentDepartment.departmentId),eq(accountDepartments.status,'approved'))).limit(1))[0]}
  async function departmentEmployeeIds(){if(!departmentManager)return [];return (await db.select({userId:accountDepartments.userId}).from(accountDepartments).where(and(eq(accountDepartments.departmentId,currentDepartment.departmentId),eq(accountDepartments.status,'approved')))).map(row=>row.userId)}
 
  async function bankInfo(ids:string[]){return ids.length?Object.fromEntries((await db.select().from(accountBanks).where(inArray(accountBanks.userId,[...new Set(ids)]))).map(row=>[row.userId,{bankBin:row.bankBin,bankName:row.bankName,accountNumber:row.accountNumber,accountName:row.accountName}])):{}}
@@ -608,7 +610,7 @@ async function handle(req:Request){
     if(detail.kind==='replace'){
      const shifts=await tx.select().from(attendanceEntries).where(and(eq(attendanceEntries.userId,employeeId),eq(attendanceEntries.departmentId,departmentId),eq(attendanceEntries.day,detail.day))).for('update');const completed=payableAttendance(shifts).filter(shift=>shift.end&&!shift.payBasis);check(completed.length,'COMPLETED_SHIFT_REQUIRED');
      const rows=await tx.select().from(payrollEntries).where(eq(payrollEntries.scopeId,'team:daily-work'));
-     const existing=rows.flatMap(row=>{const d=row.data as any;return d.recipientId===employeeId&&d.workDate===detail.day&&d.workDetails?.[0]?.kind==='replace'?[d.workDetails[0].minutes]:[]});
+     const existing=departmentReplacementMinutes(rows.map(row=>row.data as any),employeeId,departmentId,detail.day);
      check(replacementFits(detail.minutes,existing,completed.reduce((sum,shift)=>sum+monthMinutes(shift.day,shift.start,shift.end!,period,shift.breakMinutes),0)),'WORK_EXCEEDS_SHIFT');
     }
     const data={work:detail.title,worker:employee.name,recipientId:employeeId,employeeCode:employee.code,departmentId:detail.kind==='replace'?base.departmentId||departmentId:departmentId,period,mode:'hour',rate:detail.rate,hours:detail.kind==='extra'?detail.minutes/60:0,workDate:detail.day,start:'',end:'',plan:detail.note,total:detail.amount,balance:detail.amount,advance:0,commission:0,revenue:0,profit:-detail.amount,source:'daily-work',requestHash,updatedAt:now(),workDetails:[{...detail,id}]};
@@ -626,7 +628,7 @@ async function handle(req:Request){
    const previous=await tx.select().from(salaryPayments).where(eq(salaryPayments.batchId,batchId)).for('update');
    if(previous.length){check(previous.every((row:any)=>row.requestHash===requestHash),'PAYMENT_RETRY_CHANGED',409);check(previous.every((row:any)=>!row.voided),'PAYMENT_VOIDED',409);return {batchId,reused:true}}
    const source=await tx.select().from(payrollEntries).where(and(like(payrollEntries.scopeId,'team:%'),sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.recipientId')) = ${employeeId}`,sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.period')) <= ${period}`)).for('update');
-   const currentEmployeeDepartment=await employeeDepartment(employeeId);
+   const currentEmployeeDepartment=await employeeDepartment(employeeId,departmentId,tx);
    const records=source.map((row:any)=>({...row.data as Record<string,any>,id:row.id}) as Record<string,any>).filter((row:any)=>(row.departmentId||currentEmployeeDepartment)===departmentId).map((row:any)=>({...row,departmentId}) as Record<string,any>);
    const payments=await tx.select().from(salaryPayments).where(and(eq(salaryPayments.recipientId,employeeId),eq(salaryPayments.departmentId,departmentId),sql`${salaryPayments.period} <= ${period}`));
    const monthly=await netPayroll(records,payments,false,tx);
@@ -769,7 +771,7 @@ async function handle(req:Request){
    const temporary=hex(crypto.getRandomValues(new Uint8Array(16))),encoded=await hash(temporary);
    await db.transaction(async tx=>{
     const [target]=await tx.select().from(users).where(eq(users.id,path[2])).for('update');
-    check(target&&!target.demo&&target.id!==user.id&&!await removed(target.id),'FORBIDDEN',403);
+    check(target&&!target.demo&&target.id!==user.id&&!await removed(target.id,tx),'FORBIDDEN',403);
     const [request]=await tx.select().from(passwordRecovery).where(eq(passwordRecovery.userId,target.id)).for('update');check(request?.status==='pending','NOT_FOUND',404);
     await tx.update(users).set({password:encoded,mustChangePassword:1}).where(eq(users.id,target.id));
     await tx.delete(sessions).where(eq(sessions.userId,target.id));
@@ -1022,7 +1024,7 @@ async function handle(req:Request){
    const decision=body.decision;check(['approve','reject','adjust'].includes(decision));
    const note=str(body.note,1000);
    const affected=await db.transaction(async tx=>{
-    const [target]=await tx.select({userId:attendanceEntries.userId,departmentId:attendanceEntries.departmentId}).from(attendanceEntries).where(eq(attendanceEntries.id,path[1]));check(target,'NOT_FOUND',404);check(await managesEmployee(target.userId,target.departmentId),'FORBIDDEN',403);
+    const [target]=await tx.select({userId:attendanceEntries.userId,departmentId:attendanceEntries.departmentId}).from(attendanceEntries).where(eq(attendanceEntries.id,path[1]));check(target,'NOT_FOUND',404);check(await managesEmployee(target.userId,target.departmentId,tx),'FORBIDDEN',403);
     await tx.select().from(employeeAssignments).where(eq(employeeAssignments.userId,target.userId)).for('update');
     const [row]=await tx.select().from(attendanceEntries).where(eq(attendanceEntries.id,path[1])).for('update');check(row,'NOT_FOUND',404);
     check(decision==='adjust'||row.end,'NO_COMPLETED_SHIFT',409);
@@ -1094,11 +1096,11 @@ async function handle(req:Request){
    const affected=await db.transaction(async tx=>{
     const [target]=await tx.select({userId:attendanceEntries.userId,departmentId:attendanceEntries.departmentId}).from(attendanceEntries).where(eq(attendanceEntries.id,path[1]));check(target,'NOT_FOUND',404);
     const [assigned]=await tx.select().from(employeeAssignments).where(eq(employeeAssignments.userId,target.userId)).for('update');check(assigned,'EMPLOYEE_NOT_ASSIGNED',404);
-    const [row]=await tx.select().from(attendanceEntries).where(eq(attendanceEntries.id,path[1])).for('update');check(row,'NOT_FOUND',404);check(await managesEmployee(row.userId,row.departmentId),'FORBIDDEN',403);
+    const [row]=await tx.select().from(attendanceEntries).where(eq(attendanceEntries.id,path[1])).for('update');check(row,'NOT_FOUND',404);check(await managesEmployee(row.userId,row.departmentId,tx),'FORBIDDEN',403);
     if(!ownerAdmin&&pricing.payRate!==null){const fee=departmentFee(await managementConfigs(tx),row.departmentId||'');const extra=pricing.payBasis==='hour'?fee:Math.round((row.end?payableShiftMinutes(row.start,row.end,row.breakMinutes)/60:0)*fee);check(pricing.payRate+extra<=1e9,'INVALID_SHIFT_RATE');pricing={...pricing,payRate:pricing.payRate+extra}}
     const shifts=await tx.select().from(attendanceEntries).where(and(eq(attendanceEntries.userId,row.userId),eq(attendanceEntries.departmentId,row.departmentId),eq(attendanceEntries.day,row.day))).for('update');
-    const jobs=await tx.select().from(payrollEntries).where(and(eq(payrollEntries.scopeId,'team:daily-work'),sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.recipientId')) = ${row.userId}`,sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.workDate')) = ${row.day}`)).for('update');
-    const required=jobs.reduce((sum,item)=>{const d=item.data as any;return sum+(d.workDetails?.[0]?.kind==='replace'?Number(d.workDetails[0].minutes):0)},0);
+    const jobs=await tx.select().from(payrollEntries).where(and(eq(payrollEntries.scopeId,'team:daily-work'),sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.recipientId')) = ${row.userId}`,sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.workDate')) = ${row.day}`,sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.departmentId')) = ${row.departmentId}`)).for('update');
+    const required=departmentReplacementMinutes(jobs.map(item=>item.data as any),row.userId,row.departmentId,row.day).reduce((sum,minutes)=>sum+minutes,0);
     const available=payableAttendance(shifts).filter(shift=>shift.end&&!(shift.id===row.id?pricing.payBasis:shift.payBasis)).reduce((sum,shift)=>sum+monthMinutes(shift.day,shift.start,shift.end!,row.day.slice(0,7),shift.breakMinutes),0);
     check(required<=available,'SHIFT_RATE_CONFLICT',409);
     const updatedAt=now();await tx.update(attendanceEntries).set({...pricing,updatedBy:user.id,updatedAt}).where(eq(attendanceEntries.id,row.id));
@@ -1111,9 +1113,9 @@ async function handle(req:Request){
   if(path[1]&&method==='PATCH')return db.transaction(async tx=>{
    const [target]=await tx.select({userId:attendanceEntries.userId,departmentId:attendanceEntries.departmentId}).from(attendanceEntries).where(eq(attendanceEntries.id,path[1]));check(target,'NOT_FOUND',404);await tx.select().from(employeeAssignments).where(eq(employeeAssignments.userId,target.userId)).for('update');
    const [row]=await tx.select().from(attendanceEntries).where(eq(attendanceEntries.id,path[1])).for('update');
-   check(row,'NOT_FOUND',404);check(await managesEmployee(row.userId,row.departmentId)||row.userId===user.id&&!!row.editable,'FORBIDDEN',403);
+   check(row,'NOT_FOUND',404);check(await managesEmployee(row.userId,row.departmentId,tx)||row.userId===user.id&&!!row.editable,'FORBIDDEN',403);
    if(typeof body.editable==='boolean'){
-    check(await managesEmployee(row.userId,row.departmentId),'FORBIDDEN',403);
+    check(await managesEmployee(row.userId,row.departmentId,tx),'FORBIDDEN',403);
     await tx.insert(attendanceAudit).values({id:uid(),entryId:row.id,actorId:user.id,data:{action:'edit-permission',editable:body.editable},createdAt:now()});
     await tx.update(attendanceEntries).set({editable:body.editable?1:0}).where(eq(attendanceEntries.id,row.id));
    }else{
@@ -1122,11 +1124,11 @@ async function handle(req:Request){
     const breakMinutes=body.breakMinutes??row.breakMinutes;
     try{netShiftMinutes(start,end,breakMinutes)}catch{throw new ApiError('INVALID_BREAK')}
     const otherShifts=await tx.select().from(attendanceEntries).where(eq(attendanceEntries.userId,row.userId)).for('update');check(!overlapsAttendance(start,end,otherShifts.filter(shift=>shift.id!==row.id)),'ATTENDANCE_OVERLAP',409);
-    let expectedEnd=row.expectedEnd;if(body.expectedEnd!==undefined){check(await managesEmployee(row.userId,row.departmentId),'FORBIDDEN',403);try{expectedEnd=expectedCheckout(body.expectedEnd,start)}catch(error){throw new ApiError(error instanceof Error?error.message:'INVALID_EXPECTED_END')}}
+    let expectedEnd=row.expectedEnd;if(body.expectedEnd!==undefined){check(await managesEmployee(row.userId,row.departmentId,tx),'FORBIDDEN',403);try{expectedEnd=expectedCheckout(body.expectedEnd,start)}catch(error){throw new ApiError(error instanceof Error?error.message:'INVALID_EXPECTED_END')}}
     let approval:ReturnType<typeof checkoutApproval>;try{approval=checkoutApproval(expectedEnd,end,body.lateReason||row.lateReason||reason)}catch(error){throw new ApiError(error instanceof Error?error.message:'LATE_REASON_REQUIRED')}
     const data={...approval,expectedEnd,reviewedBy:null,reviewedAt:null,reviewNote:null,start:new Date(start).toISOString(),end:new Date(end).toISOString(),breakMinutes,reason,...row.kind==='other'?{workLabel:str(body.workLabel??row.workLabel,180)}:{},editable:0,updatedBy:user.id,updatedAt:now()};
     await tx.insert(attendanceAudit).values({id:uid(),entryId:row.id,actorId:user.id,data:{before:row,after:data},createdAt:now()});
-    const custom=await tx.select().from(payrollEntries).where(and(eq(payrollEntries.scopeId,'team:daily-work'),sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.recipientId')) = ${row.userId}`,sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.workDate')) = ${row.day}`)).for('update');
+    const custom=await tx.select().from(payrollEntries).where(and(eq(payrollEntries.scopeId,'team:daily-work'),sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.recipientId')) = ${row.userId}`,sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.workDate')) = ${row.day}`,sql`JSON_UNQUOTE(JSON_EXTRACT(${payrollEntries.data}, '$.departmentId')) = ${row.departmentId}`)).for('update');
     const replacements=custom.flatMap(item=>{const d=item.data as any;return d.recipientId===row.userId&&d.workDate===row.day&&d.workDetails?.[0]?.kind==='replace'?[d.workDetails[0].minutes as number]:[]});
     if(replacements.length)check(replacements.reduce((a,b)=>a+b,0)<=(row.payBasis?0:monthMinutes(row.day,start,end,row.day.slice(0,7),breakMinutes))+otherShifts.filter(shift=>shift.id!==row.id&&shift.day===row.day&&shift.end&&!shift.payBasis).reduce((sum,shift)=>sum+monthMinutes(shift.day,shift.start,shift.end!,row.day.slice(0,7),shift.breakMinutes),0),'WORK_EXCEEDS_SHIFT');
     await tx.update(attendanceEntries).set(data).where(eq(attendanceEntries.id,row.id));
@@ -1447,5 +1449,5 @@ async function handle(req:Request){
  }
  throw new ApiError('NOT_FOUND',404);
 }
-async function safe(req:Request){try{return await handle(req)}catch(e){if(e instanceof TeamworkError)return Response.json({error:{code:e.code}},{status:400});if(e instanceof PracticeError)return Response.json({error:{code:e.code,detail:e.detail}},{status:400});if(e instanceof PhraseError)return Response.json({error:{code:e.code}},{status:400});if(e instanceof ProfileError)return Response.json({error:{code:e.code}},{status:400});if(e instanceof AIError)return Response.json({error:{code:e.code}},{status:e.status});if(e instanceof ApiError)return Response.json({error:{code:e.code}},{status:e.status});console.error('BridgeMate API error',e instanceof Error?e.name:'unknown');let cause:unknown=e;for(let depth=0;depth<4&&cause&&typeof cause==='object';depth++){const detail=cause as {code?:unknown;sqlState?:unknown;cause?:unknown;message?:unknown};if(detail.code==='HANDSHAKE_SSL_ERROR'){const text=typeof detail.message==='string'?detail.message.toLowerCase():'';const reason=text.includes('self-signed')||text.includes('self signed')?'SELF_SIGNED_CERTIFICATE':text.includes('does not support secure')?'SERVER_TLS_UNSUPPORTED':text.includes('expired')?'CERTIFICATE_EXPIRED':text.includes('unable to verify')||text.includes('unable to get local issuer')?'UNTRUSTED_CERTIFICATE_CHAIN':text.includes('hostname')||text.includes('altnames')?'CERTIFICATE_HOSTNAME_MISMATCH':'TLS_NEGOTIATION_FAILED';console.error('BridgeMate TLS diagnosis',{reason});}if(typeof detail.code==='string')console.error('BridgeMate dependency error',{code:detail.code,sqlState:typeof detail.sqlState==='string'?detail.sqlState:undefined});cause=detail.cause;}return Response.json({error:{code:'SERVER_ERROR'}},{status:500})}}
+async function safe(req:Request){try{return await handle(req)}catch(e){if(e instanceof TeamworkError)return Response.json({error:{code:e.code}},{status:400});if(e instanceof PracticeError)return Response.json({error:{code:e.code,detail:e.detail}},{status:400});if(e instanceof PhraseError)return Response.json({error:{code:e.code}},{status:400});if(e instanceof ProfileError)return Response.json({error:{code:e.code}},{status:400});if(e instanceof AIError)return Response.json({error:{code:e.code}},{status:e.status});if(e instanceof ApiError)return Response.json({error:{code:e.code}},{status:e.status});const databaseError=databaseFailure(e);if(databaseError){console.error('BridgeMate database unavailable',{code:databaseError,path:new URL(req.url).pathname,method:req.method});return Response.json({error:{code:databaseError}},{status:503,headers:{'Retry-After':'5','Cache-Control':'no-store'}})}console.error('BridgeMate API error',{name:e instanceof Error?e.name:'unknown',path:new URL(req.url).pathname,method:req.method});let cause:unknown=e;for(let depth=0;depth<4&&cause&&typeof cause==='object';depth++){const detail=cause as {code?:unknown;sqlState?:unknown;cause?:unknown;message?:unknown};if(detail.code==='HANDSHAKE_SSL_ERROR'){const text=typeof detail.message==='string'?detail.message.toLowerCase():'';const reason=text.includes('self-signed')||text.includes('self signed')?'SELF_SIGNED_CERTIFICATE':text.includes('does not support secure')?'SERVER_TLS_UNSUPPORTED':text.includes('expired')?'CERTIFICATE_EXPIRED':text.includes('unable to verify')||text.includes('unable to get local issuer')?'UNTRUSTED_CERTIFICATE_CHAIN':text.includes('hostname')||text.includes('altnames')?'CERTIFICATE_HOSTNAME_MISMATCH':'TLS_NEGOTIATION_FAILED';console.error('BridgeMate TLS diagnosis',{reason});}if(typeof detail.code==='string')console.error('BridgeMate dependency error',{code:detail.code,sqlState:typeof detail.sqlState==='string'?detail.sqlState:undefined});cause=detail.cause;}return Response.json({error:{code:'SERVER_ERROR'}},{status:500})}}
 export const GET=safe;export const POST=safe;export const PATCH=safe;export const DELETE=safe;
