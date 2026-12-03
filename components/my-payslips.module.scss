@@ -42,3 +42,5 @@
   .slipCopy { align-self: center; }
   .slip > button { width: 100%; }
 }
+
+.totalTable { overflow-x:auto; table {width:100%;border-collapse:collapse;text-align:left;} th,td {padding:.75rem;border-bottom:1px solid var(--border);white-space:nowrap;} }

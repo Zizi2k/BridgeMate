@@ -59,14 +59,14 @@ export const employeeAssignments=mysqlTable('employee_assignments',{
  rate:bigint('rate',{mode:'number'}).notNull().default(0),manager:int('manager').notNull().default(0),
 });
 export const attendanceEntries=mysqlTable('attendance_entries',{
- id:id().primaryKey(),userId:id('user_id').notNull().references(()=>users.id),
+ id:id().primaryKey(),userId:id('user_id').notNull().references(()=>users.id),departmentId:id('department_id').notNull().default(''),
  day:varchar('day',{length:10}).notNull(),regularDay:varchar('regular_day',{length:10}),kind:varchar('kind',{length:12}).notNull().default('regular'),workLabel:varchar('work_label',{length:180}).notNull().default(''),start:iso('start').notNull(),end:iso('end'),locations:json('locations'),
  breakMinutes:int('break_minutes').notNull().default(0),payBasis:varchar('pay_basis',{length:12}),payRate:int('pay_rate'),payNote:text('pay_note'),
  expectedEnd:iso('expected_end'),approvalStatus:varchar('approval_status',{length:12}).notNull().default('approved'),lateReason:text('late_reason'),reviewNote:text('review_note'),reviewedBy:id('reviewed_by'),reviewedAt:iso('reviewed_at'),
  supplemented:int('supplemented').notNull().default(0),
  editable:int('editable').notNull().default(0),reason:text('reason').notNull(),
  updatedBy:id('updated_by').notNull(),updatedAt:iso('updated_at').notNull(),
-},t=>[uniqueIndex('attendance_user_day').on(t.userId,t.regularDay),index('attendance_employee_day').on(t.userId,t.day)]);
+},t=>[uniqueIndex('attendance_user_day').on(t.userId,t.departmentId,t.regularDay),index('attendance_employee_day').on(t.userId,t.day)]);
 export const attendanceAudit=mysqlTable('attendance_audit',{
  id:id().primaryKey(),entryId:id('entry_id').notNull(),actorId:id('actor_id').notNull(),
  data:json('data').notNull(),createdAt:iso('created_at').notNull(),
@@ -76,9 +76,9 @@ export const departments=mysqlTable('departments',{
  id:id().primaryKey(),name:varchar('name',{length:120}).notNull().unique(),active:int('active').notNull().default(1),
 });
 export const accountDepartments=mysqlTable('account_departments',{
- userId:id('user_id').primaryKey().references(()=>users.id),departmentId:id('department_id').notNull().references(()=>departments.id),
+ userId:id('user_id').notNull().references(()=>users.id),departmentId:id('department_id').notNull().references(()=>departments.id),
  status:varchar('status',{length:12}).notNull(),
-},t=>[index('account_department_idx').on(t.departmentId,t.status)]);
+},t=>[primaryKey({columns:[t.userId,t.departmentId]}),index('account_department_idx').on(t.departmentId,t.status)]);
 export const attendancePhotos=mysqlTable('attendance_photos',{
  id:id().primaryKey(),entryId:id('entry_id').notNull().references(()=>attendanceEntries.id,{onDelete:'cascade'}),
  clockAction:varchar('clock_action',{length:8}),name:varchar('name',{length:180}).notNull(),mime:varchar('mime',{length:120}).notNull(),data:mediumtext('data').notNull(),
