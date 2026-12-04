@@ -108,3 +108,13 @@ test('weekly XLSX omits shifts outside the selected week and reports empty selec
  await assert.rejects(()=>workScheduleXlsx('2026-11-30',[row],[],[]),/NO_SCHEDULE/);
  await assert.rejects(()=>workScheduleXlsx('2026-12-01',[row],[],[]),/INVALID_WEEK/);
 });
+
+ test('work locations open Google Maps using the configured address or name',async()=>{
+ const {workLocationMapUrl}=await import('../lib/work-location-map.ts');
+ const address='123 Đồng Khởi, Biên Hòa';
+ const url=new URL(workLocationMapUrl({name:'Văn phòng',address}));
+ assert.equal(url.origin,'https://www.google.com');
+ assert.equal(url.searchParams.get('api'),'1');
+ assert.equal(url.searchParams.get('query'),address);
+ assert.equal(new URL(workLocationMapUrl({name:'Cơ sở Huỳnh Gia',address:' '})).searchParams.get('query'),'Cơ sở Huỳnh Gia');
+ });

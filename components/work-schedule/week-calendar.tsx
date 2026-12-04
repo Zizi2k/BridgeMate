@@ -39,7 +39,7 @@ function time(value: string) {
 function ScheduleEntry({ row, lang, canEdit, canDelete, isOwn, onEdit, onDelete }: { row: any; lang: string; canEdit: boolean; canDelete:boolean; isOwn: boolean; onEdit: () => void; onDelete: () => void }) {
   const t = (en: string, vi: string) => lang === 'vi' ? vi : en;
   return <article className={`${styles.entry} ${isOwn ? styles.entryRegistered : ''}`}>
-    <div className={styles.entryTime}><AppIcon name="calendar-days"/>{time(row.start)}–{time(row.end)}{row.overnight && <small>{t('+1 day', '+1 ngày')}</small>}</div>
+    <div className={styles.entryTime}><AppIcon name="calendar-days"/>{time(row.start)}–{time(row.end)}{!!row.overnight && <small>{t('+1 day', '+1 ngày')}</small>}</div>
     {row.employeeName && <strong className={styles.entryName}>{row.employeeName}{isOwn && <small className={styles.ownEntryTag}>{t('You', 'Bạn')}</small>}</strong>}
     {row.employeeCode && <span className={styles.entryMeta}>{row.employeeCode}</span>}
     {!row.preview && <span className={styles.entryMeta}>{t('Break', 'Nghỉ')}: {row.breakMinutes} {t('min', 'phút')}</span>}
